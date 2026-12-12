@@ -51,7 +51,11 @@ Future<DataSource> _prepare(
     }
     if (clients.isEmpty) throw StateError('No servers configured');
     return id == Instances.unifiedId
-        ? UnifiedDataSource(clients, names)
+        ? UnifiedDataSource(
+            clients,
+            names,
+            instanceIds: [for (final instance in instances) instance.id],
+          )
         : SingleDataSource(clients.single);
   } catch (_) {
     await _close(clients.where((c) => c != replacement));

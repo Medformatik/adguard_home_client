@@ -30,11 +30,17 @@ extension QueryLogReasonFilterValues on QueryLogReasonFilter {
 class QueryLogCursor {
   const QueryLogCursor(this.bySource);
 
+  /// Missing = not yet consumed, null = exhausted, timestamp = resume here.
   final Map<String, String?> bySource;
 }
 
 class QueryLogBatch {
-  const QueryLogBatch({required this.entries, this.nextCursor});
+  const QueryLogBatch({
+    required this.entries,
+    this.nextCursor,
+    this.unavailable = const [],
+  });
+  final List<String> unavailable;
 
   final List<QueryLogEntry> entries;
   final QueryLogCursor? nextCursor;
@@ -52,7 +58,40 @@ class QueryLogEntry {
 
   /// Set by [UnifiedDataSource] to identify the originating instance.
   /// Null for single-instance views.
-  String? source;
+  final String? source;
+  final String? sourceId;
+  final String? rawTime;
+  final String? domain;
+
+  String get timestamp => rawTime ?? time.toUtc().toIso8601String();
+  String get ruleDomain => domain ?? question;
+  bool get rewritten => reason.startsWith('Rewrite');
+  String get status {
+    if (blocked) return 'Blocked';
+    if (rewritten) return 'Rewritten';
+    return switch (reason) {
+      'NotFilteredNotFound' ||
+      'NotFilteredWhiteList' ||
+      'NotFilteredAllowList' => 'Allowed',
+      'NotFilteredError' => 'Error',
+      _ => 'Unknown',
+    };
+  }
+
+  QueryLogEntry fromSource(String id, String label) => QueryLogEntry(
+    time: time,
+    rawTime: rawTime,
+    client: client,
+    question: question,
+    domain: domain,
+    questionType: questionType,
+    reason: reason,
+    elapsedMs: elapsedMs,
+    rule: rule,
+    answers: answers,
+    source: label,
+    sourceId: id,
+  );
 
   QueryLogEntry({
     required this.time,
@@ -64,6 +103,9 @@ class QueryLogEntry {
     required this.rule,
     required this.answers,
     this.source,
+    this.sourceId,
+    this.rawTime,
+    this.domain,
   });
 
   bool get blocked => reason.startsWith('Filtered');
@@ -71,16 +113,22 @@ class QueryLogEntry {
   factory QueryLogEntry.fromJson(Map<String, dynamic> j) {
     final question = (j['question'] as Map?) ?? const {};
     final answerList = (j['answer'] as List?) ?? const [];
+    final rules = j['rules'];
+    final first = rules is List ? rules.firstOrNull : null;
+    final domain = (question['name'] ?? '').toString();
+    final display = question['unicode_name']?.toString();
     return QueryLogEntry(
+      rawTime: j['time']?.toString(),
+      domain: domain,
       time:
           DateTime.tryParse(j['time']?.toString() ?? '')?.toLocal() ??
           DateTime.fromMillisecondsSinceEpoch(0),
       client: (j['client'] ?? '').toString(),
-      question: (question['name'] ?? '').toString(),
+      question: display?.isNotEmpty == true ? display! : domain,
       questionType: (question['type'] ?? '').toString(),
       reason: (j['reason'] ?? '').toString(),
       elapsedMs: _parseElapsedMs(j['elapsedMs']),
-      rule: j['rule']?.toString(),
+      rule: ((first is Map ? first['text'] : null) ?? j['rule'])?.toString(),
       answers: [
         for (final a in answerList)
           if (a is Map && a['value'] != null) a['value'].toString(),
@@ -88,29 +136,10 @@ class QueryLogEntry {
     );
   }
 
-  factory QueryLogEntry.fromApi(QueryLogItem item) {
-    return QueryLogEntry(
-      time:
-          DateTime.tryParse(item.time ?? '')?.toLocal() ??
-          DateTime.fromMillisecondsSinceEpoch(0),
-      client: item.client ?? '',
-      question: item.question?.unicodeName ?? item.question?.name ?? '',
-      questionType: item.question?.type ?? '',
-      reason: item.reason?.json ?? '',
-      elapsedMs: _parseElapsedMs(item.elapsedMs),
-      rule: item.rules?.isNotEmpty == true ? item.rules!.first.text : item.rule,
-      answers: [
-        for (final answer in item.answer ?? const <DnsAnswer>[])
-          if (answer.value != null) answer.value!,
-      ],
-    );
-  }
-
   static int _parseElapsedMs(dynamic value) {
     if (value == null) return 0;
-    if (value is num) return value.round();
     final parsed = double.tryParse(value.toString());
-    return parsed == null ? 0 : parsed.round();
+    return parsed == null || !parsed.isFinite ? 0 : parsed.round();
   }
 }
 
@@ -154,22 +183,43 @@ class AdGuardHomeQueryLog {
       );
     }
 
-    final response = await _adGuardHome.restClient.log.queryLog(
-      olderThan: olderThan,
-      limit: limit,
-      search: search?.isEmpty == true ? null : search,
-      reason: reasonFilter.apiReasons,
-    );
-    final entries = [
-      for (final item in response.data ?? const <QueryLogItem>[])
-        QueryLogEntry.fromApi(item),
-    ];
-    return QueryLogBatch(
-      entries: entries,
-      nextCursor: entries.isNotEmpty && response.oldest != null
-          ? QueryLogCursor({'': response.oldest})
-          : null,
-    );
+    // The generated enum discards new server reasons. Keep wire values and
+    // the original nanosecond timestamp (DateTime truncates to microseconds).
+    var cursor = olderThan;
+    for (var scan = 0; ; scan++) {
+      final response = await _adGuardHome.request(
+        'querylog',
+        params: {
+          'limit': limit,
+          if (cursor != null) 'older_than': cursor,
+          if (search != null && search.isNotEmpty) 'search': search,
+          if (reasonFilter.apiReasons case final reasons?)
+            'reason': [for (final reason in reasons) reason.json],
+        },
+      );
+      final entries = [
+        for (final item in response['data'] as List? ?? const [])
+          if (item is Map<String, dynamic>) QueryLogEntry.fromJson(item),
+      ];
+      final oldest = response['oldest']?.toString();
+      final next = oldest != null && _advances(oldest, cursor) ? oldest : null;
+      // A server-side scan limit can produce an empty page with a cursor.
+      // Bound automatic scans and let the user continue manually afterwards.
+      if (entries.isNotEmpty || next == null || scan >= 2) {
+        return QueryLogBatch(
+          entries: entries,
+          nextCursor: next == null ? null : QueryLogCursor({'': next}),
+        );
+      }
+      cursor = next;
+    }
+  }
+
+  static bool _advances(String next, String? previous) {
+    final time = DateTime.tryParse(next);
+    if (time == null || time.year <= 1) return false;
+    if (previous == null) return true;
+    return compareQueryTimes(next, previous) < 0;
   }
 
   Future<GetQueryLogConfigResponse> config() async {
@@ -194,4 +244,16 @@ class AdGuardHomeQueryLog {
     if (_adGuardHome.isDemo) return;
     await _adGuardHome.restClient.log.querylogClear();
   }
+}
+
+/// Compare RFC3339 timestamps without losing the sub-microsecond suffix.
+int compareQueryTimes(String a, String b) {
+  final left = DateTime.tryParse(a);
+  final right = DateTime.tryParse(b);
+  if (left == null || right == null) return a.compareTo(b);
+  final delta = left.compareTo(right);
+  if (delta != 0) return delta;
+  String nanos(String stamp) =>
+      (RegExp(r'\.(\d+)').firstMatch(stamp)?.group(1) ?? '').padRight(9, '0');
+  return nanos(a).compareTo(nanos(b));
 }
