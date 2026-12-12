@@ -106,8 +106,9 @@ Future<bool> saveInstance(
     }
     return true;
   } finally {
-    if (next == null || next != dataSource)
+    if (next == null || next != dataSource) {
       await _close(next?.clients ?? [candidate]);
+    }
   }
 });
 

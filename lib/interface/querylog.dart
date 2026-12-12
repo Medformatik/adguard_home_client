@@ -191,7 +191,7 @@ class AdGuardHomeQueryLog {
         'querylog',
         params: {
           'limit': limit,
-          if (cursor != null) 'older_than': cursor,
+          'older_than': ?cursor,
           if (search != null && search.isNotEmpty) 'search': search,
           if (reasonFilter.apiReasons case final reasons?)
             'reason': [for (final reason in reasons) reason.json],

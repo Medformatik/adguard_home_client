@@ -97,8 +97,9 @@ class _QueryLogPageState extends State<QueryLogPage> {
         for (final entry in batch.entries) {
           if (existing.add(key(entry))) _entries.add(entry);
         }
-        if (more)
+        if (more) {
           _entries.sort((a, b) => compareQueryTimes(b.timestamp, a.timestamp));
+        }
         _unavailable = batch.unavailable;
         _cursor = batch.nextCursor;
         _hasMore = _cursor != null;

@@ -71,21 +71,17 @@ class Instances {
   }
 
   static List<Instance> list() {
-    final keys = _box.keys.cast<String>().toList()..sort();
+    final keys = _box.keys.whereType<String>().toList()..sort();
     return [
       for (final key in keys)
-        if (_box.get(key) is Map)
-          Instance.fromMap(
-            key,
-            Map<String, dynamic>.from(_box.get(key) as Map),
-          ),
+        if (_box.get(key) is Map) Instance.fromMap(key, _box.get(key) as Map),
     ];
   }
 
   static Instance? get(String id) {
     final raw = _box.get(id);
     if (raw is! Map) return null;
-    return Instance.fromMap(id, Map<String, dynamic>.from(raw));
+    return Instance.fromMap(id, raw);
   }
 
   static Future<void> save(Instance instance) async {
@@ -122,7 +118,10 @@ class Instances {
     }
   }
 
-  static String? getActiveId() => _settings.get(_activeIdKey) as String?;
+  static String? getActiveId() {
+    final id = _settings.get(_activeIdKey);
+    return id is String ? id : null;
+  }
 
   static Future<void> setActiveId(String? id) async {
     if (id == null) {
@@ -181,11 +180,13 @@ class Instances {
       }
       await _settings.put(_migratedKey, true);
     }
-    // Older versions kept both copies. Delete the secret first so a failed
-    // secure-storage operation leaves a marker to retry on the next launch.
-    if (keys.any(_settings.containsKey)) {
+    // Older versions kept a second secure key even after instance deletion.
+    // Mark cleanup complete only after both storage operations succeeded.
+    const cleared = 'legacyCredentialsCleared';
+    if (_settings.get(cleared) != true || keys.any(_settings.containsKey)) {
       await _secure.delete(key: 'password');
       await _settings.deleteAll(keys);
+      await _settings.put(cleared, true);
     }
   }
 }

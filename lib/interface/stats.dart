@@ -39,7 +39,7 @@ class AdGuardHomeStats {
     final interval = recent ?? (await config()).interval.toInt();
     final raw = await _adGuardHome.request(
       'stats',
-      params: {if (recent != null) 'recent': recent},
+      params: {'recent': ?recent},
     );
     final stats = Stats.fromJson(raw);
     final period = Duration(milliseconds: interval);

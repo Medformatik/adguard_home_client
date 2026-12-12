@@ -13,6 +13,7 @@ class _Source extends SingleDataSource {
   _Source() : super(demo());
   int writes = 0;
   bool failStats = false;
+  Completer<void>? readHold;
   bool failProtection = false;
   Completer<void>? hold;
   @override
@@ -23,6 +24,7 @@ class _Source extends SingleDataSource {
 
   @override
   Future<ProtectionSummary> protectionSummary() async {
+    await readHold?.future;
     if (failProtection) throw StateError('unreachable');
     return super.protectionSummary();
   }
@@ -43,6 +45,21 @@ class _Reject extends AdGuardHome {
 }
 
 void main() {
+  testWidgets('a slow protection read does not lock access to settings', (
+    tester,
+  ) async {
+    final ds = _Source()..readHold = Completer();
+    await showPage(tester, const HomePage(), source: ds);
+    expect(
+      tester
+          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.settings))
+          .onPressed,
+      isNotNull,
+    );
+    ds.readHold!.complete();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'a partially applied Unified write re-reads both servers and names the failure',
     (tester) async {
@@ -54,7 +71,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(good.demoProtectionEnabled, isFalse);
       expect(find.text('Mixed'), findsOneWidget);
-      expect(find.textContaining('Home'), findsWidgets);
+      expect(find.textContaining('Update failed on Home'), findsOneWidget);
       expect(find.byTooltip('Disable protection'), findsNothing);
     },
   );

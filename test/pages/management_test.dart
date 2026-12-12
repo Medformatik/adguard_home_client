@@ -78,6 +78,45 @@ class _Management extends SingleDataSource {
 }
 
 void main() {
+  testWidgets(
+    'editing a client preserves an explicit Safe Search provider subset',
+    (tester) async {
+      final ds = _Management();
+      await showPage(
+        tester,
+        const Scaffold(),
+        source: ds,
+        size: const Size(720, 1600),
+      );
+      const existing = Client(
+        name: 'Family',
+        ids: ['192.0.2.5'],
+        useGlobalSettings: false,
+        safeSearch: SafeSearchConfig(
+          enabled: true,
+          google: true,
+          bing: false,
+          youtube: false,
+        ),
+      );
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(
+              MaterialPageRoute<bool>(
+                builder: (_) => const ClientEditPage(client: existing),
+              ),
+            ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Changes'));
+      await tester.pumpAndSettle();
+      expect(ds.saved?.safeSearch?.google, isTrue);
+      expect(ds.saved?.safeSearch?.bing, isFalse);
+      expect(ds.saved?.safeSearch?.youtube, isFalse);
+    },
+  );
+
   for (final page in [
     const ClientsPage(),
     const DnsRewritesPage(),

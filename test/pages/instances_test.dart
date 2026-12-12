@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:adguard_home_client/main.dart' as app;
 import 'package:adguard_home_client/pages/settings.dart';
+import 'package:adguard_home_client/pages/home.dart';
 import 'package:adguard_home_client/utils/init.dart';
 import 'package:adguard_home_client/utils/instances.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +31,102 @@ void main() {
     app.adGuardHome = null;
     app.activeInstanceName.value = null;
   });
+  test('overlapping switch requests cannot race the selected ID', () async {
+    await configure('first');
+    await configure('other');
+    final first = initAdGuardHome(switchTo: 'first');
+    expect(await initAdGuardHome(switchTo: 'other'), isFalse);
+    expect(await first, isTrue);
+    expect(Instances.getActiveId(), 'first');
+    expect(app.activeInstanceName.value, 'first');
+  });
+
+  test('a rejected edit preserves the saved instance and password', () async {
+    await configure('first');
+    await initAdGuardHome(switchTo: 'first');
+    final source = app.dataSource;
+    expect(
+      await saveInstance(
+        server('first', host: 'localhost'),
+        'replacement',
+        isNew: false,
+      ),
+      isFalse,
+    );
+    expect(Instances.get('first')!.host, 'demo.demo.demo');
+    expect(await Instances.getPassword('first'), 'demo');
+    expect(app.dataSource, same(source));
+  });
+
+  test('invalid stored selection can be replaced during setup', () async {
+    await settings.put('activeInstanceId', 42);
+    expect(await initAdGuardHome(), isFalse);
+    expect(await saveInstance(server('new'), 'demo', isNew: true), isTrue);
+    expect(Instances.getActiveId(), 'new');
+  });
+
+  test(
+    'interrupted legacy copy resumes without duplicating a server',
+    () async {
+      await settings.putAll({
+        'host': 'localhost',
+        'username': 'admin',
+        'port': 3000,
+      });
+      await Instances.save(
+        Instance(
+          id: 'pending',
+          name: 'Default',
+          host: 'localhost',
+          port: 3000,
+          username: 'admin',
+        ),
+      );
+      const secure = FlutterSecureStorage();
+      await secure.write(key: 'password', value: 'legacy');
+      await Instances.migrateLegacy();
+      expect(Instances.list().single.id, 'pending');
+      expect(Instances.getActiveId(), 'pending');
+      expect(await Instances.getPassword('pending'), 'legacy');
+      expect(await secure.read(key: 'password'), isNull);
+    },
+  );
+
+  test(
+    'orphaned legacy key is cleaned even without the old flat settings',
+    () async {
+      await settings.put('migratedToMultiInstance', true);
+      const secure = FlutterSecureStorage();
+      await secure.write(key: 'password', value: 'legacy');
+      await Instances.migrateLegacy();
+      expect(await secure.read(key: 'password'), isNull);
+    },
+  );
+
+  testWidgets(
+    'saving a replacement rekeys the dashboard and deleting the last server removes it',
+    (tester) async {
+      await configure('first');
+      await initAdGuardHome(switchTo: 'first');
+      await tester.pumpWidget(const MaterialApp(home: HomePage()));
+      await tester.pumpAndSettle();
+      final previous = app.dataSource;
+      await previous!.setProtection(false);
+      final edited = server('first')..name = 'new name';
+      expect(await saveInstance(edited, 'demo', isNew: false), isTrue);
+      await tester.pumpAndSettle();
+      expect(app.dataSource, isNot(same(previous)));
+      expect(find.text('new name'), findsOneWidget);
+      expect(find.byTooltip('Disable protection'), findsOneWidget);
+      expect(await deleteInstance('first'), isTrue);
+      await tester.pumpAndSettle();
+      expect(app.activeInstanceName.value, isNull);
+      expect(find.byType(SettingsPage), findsOneWidget);
+      expect(find.text('Protection'), findsNothing);
+      expect(await Instances.getPassword('first'), isNull);
+    },
+  );
+
   test('failed switch retains the live client, selected id and name', () async {
     await configure('first');
     await configure('other', host: 'localhost');

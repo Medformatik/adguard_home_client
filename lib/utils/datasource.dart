@@ -444,8 +444,9 @@ class UnifiedDataSource implements DataSource {
         : names.where((name) => name == source).length == 1
         ? ids[names.indexOf(source)]
         : null;
-    if (source != null && selected == null)
+    if (source != null && selected == null) {
       throw ArgumentError('Unknown query source');
+    }
     final indexes = [
       for (int i = 0; i < clients.length; i++)
         if ((selected == null || ids[i] == selected) &&
@@ -501,8 +502,9 @@ class UnifiedDataSource implements DataSource {
   ) async {
     if (clients.isEmpty) return ToggleState.off;
     final result = await _read(clients.asMap().keys, (i) => read(clients[i]));
-    if (result.unavailable.isNotEmpty)
+    if (result.unavailable.isNotEmpty) {
       throw UnavailableServers(result.unavailable);
+    }
     return toggleStateFromBools(result.values.values);
   }
 
@@ -533,8 +535,9 @@ class UnifiedDataSource implements DataSource {
       clients.asMap().keys,
       (i) => clients[i].protectionInfo(),
     );
-    if (result.unavailable.isNotEmpty)
+    if (result.unavailable.isNotEmpty) {
       throw UnavailableServers(result.unavailable);
+    }
     final infos = result.values.values;
     final state = toggleStateFromBools(infos.map((info) => info.enabled));
     final durations = infos

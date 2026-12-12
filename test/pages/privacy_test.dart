@@ -37,6 +37,19 @@ class _Privacy extends SingleDataSource {
 
 void main() {
   testWidgets(
+    'untouched exclusions are not rewritten when another field changes',
+    (tester) async {
+      final source = _Privacy()..ignored = ['one.test', 'one.test'];
+      await showPage(tester, const PrivacySettingsPage(), source: source);
+      source.ignored = ['other.test'];
+      await tester.tap(find.text('Record queries'));
+      await tester.tap(find.byTooltip('Save'));
+      await tester.pumpAndSettle();
+      expect(source.changes.single.ignored, ['other.test']);
+    },
+  );
+
+  testWidgets(
     'a query edit preserves later remote exclusions and skips unchanged stats',
     (tester) async {
       final ds = _Privacy();

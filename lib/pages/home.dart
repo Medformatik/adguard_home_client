@@ -51,6 +51,7 @@ class _HomePageState extends State<_Dashboard> {
   ToggleState _parental = ToggleState.loading;
   ToggleState _safeSearch = ToggleState.loading;
   bool _busy = false;
+  bool _writing = false;
   String? _error;
   DateTime? _pauseUntil;
   Timer? _pauseTimer;
@@ -223,7 +224,10 @@ class _HomePageState extends State<_Dashboard> {
   // Read back even after a failure because some servers may have applied it.
   Future<void> _syncProtection([Future<void> Function()? write]) async {
     if (_busy || !mounted) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _writing = write != null;
+    });
     _pauseTimer?.cancel();
     final errors = <String>{};
     if (write != null) {
@@ -270,6 +274,7 @@ class _HomePageState extends State<_Dashboard> {
       _parental = states[2];
       _safeSearch = states[3];
       _busy = false;
+      _writing = false;
       _error = errors.isEmpty ? null : errors.join(' ');
       _setPauseRemaining(remaining);
     });
@@ -361,7 +366,7 @@ class _HomePageState extends State<_Dashboard> {
     return Scaffold(
       appBar: AppBar(
         title: InkWell(
-          onTap: _busy ? null : () => _showInstanceSwitcher(context),
+          onTap: _writing ? null : () => _showInstanceSwitcher(context),
           borderRadius: BorderRadius.circular(12),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -410,7 +415,7 @@ class _HomePageState extends State<_Dashboard> {
             style: _primaryContainerIconButtonStyle(context),
             icon: const Icon(Icons.settings),
             tooltip: 'Settings',
-            onPressed: _busy ? null : _settings,
+            onPressed: _writing ? null : _settings,
           ),
           _masterButton(context),
         ],

@@ -124,8 +124,10 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
         if (entry.key != 'ignored' && original[entry.key] != entry.value)
           entry.key: entry.value,
     };
+    final previous = original['ignored'] as List<String>;
+    if (ignored.text == previous.join('\n')) return changes;
     final domains = _domains(ignored);
-    if (!listEquals(original['ignored'] as List<String>, domains)) {
+    if (!listEquals(previous, domains)) {
       changes['ignored'] = domains;
     }
     return changes;
