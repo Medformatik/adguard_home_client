@@ -46,12 +46,20 @@ class _SwitcherResult {
 class _HomePageState extends State<_Dashboard> {
   Future<StatsSnapshot>? _snapshot;
   Future<String?>? _version;
-  final _protectionsKey = GlobalKey<_ProtectionsCardState>();
+  ToggleState _protection = ToggleState.loading;
+  ToggleState _safeBrowsing = ToggleState.loading;
+  ToggleState _parental = ToggleState.loading;
+  ToggleState _safeSearch = ToggleState.loading;
+  bool _busy = false;
+  String? _error;
+  DateTime? _pauseUntil;
+  Timer? _pauseTimer;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _syncProtection();
   }
 
   void _load() {
@@ -64,6 +72,8 @@ class _HomePageState extends State<_Dashboard> {
     final result = await showModalBottomSheet<_SwitcherResult>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -76,7 +86,7 @@ class _HomePageState extends State<_Dashboard> {
         final showUnified = instances.length >= 2;
 
         return SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -151,7 +161,7 @@ class _HomePageState extends State<_Dashboard> {
     );
     if (!mounted || result == null) return;
     if (result.manage) {
-      await Navigator.pushNamed(this.context, '/settings');
+      await _settings();
       return;
     }
     if (result.switchToId != null) {
@@ -189,25 +199,169 @@ class _HomePageState extends State<_Dashboard> {
     );
   }
 
+  Future<void> _settings() async {
+    await Navigator.pushNamed(context, '/settings');
+    if (mounted && widget.source == dataSource) await _refresh();
+  }
+
   Future<void> _refresh() async {
-    if (!instanceConfigured) return;
+    if (widget.source != dataSource) return;
     setState(_load);
-    _protectionsKey.currentState?.reload();
-    try {
-      await _snapshot;
-    } catch (e) {
-      if (mounted) {
-        showMessage(context, 'Failed to refresh: $e', error: true);
+    await Future.wait([
+      _snapshot!.then<void>((_) {}, onError: (_) {}),
+      _syncProtection(),
+    ]);
+  }
+
+  @override
+  void dispose() {
+    _pauseTimer?.cancel();
+    super.dispose();
+  }
+
+  // Both master controls, pauses, and refreshes share this single operation.
+  // Read back even after a failure because some servers may have applied it.
+  Future<void> _syncProtection([Future<void> Function()? write]) async {
+    if (_busy || !mounted) return;
+    setState(() => _busy = true);
+    _pauseTimer?.cancel();
+    final errors = <String>{};
+    if (write != null) {
+      try {
+        await write();
+      } catch (e) {
+        errors.add(
+          e is UnavailableServers
+              ? 'Update failed on ${e.names.join(", ")}.'
+              : 'Update failed.',
+        );
       }
     }
+    if (!mounted) return;
+    final ds = widget.source;
+    Future<ToggleState> read(Future<ToggleState> Function() load) async {
+      try {
+        return await load();
+      } catch (e) {
+        errors.add(
+          e is UnavailableServers
+              ? e.toString()
+              : 'Could not load protection settings.',
+        );
+        return ToggleState.unavailable;
+      }
+    }
+
+    Duration? remaining;
+    final states = await Future.wait([
+      read(() async {
+        final summary = await ds.protectionSummary();
+        remaining = summary.remaining;
+        return summary.state;
+      }),
+      read(ds.safeBrowsingEnabled),
+      read(ds.parentalEnabled),
+      read(ds.safeSearchEnabled),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _protection = states[0];
+      _safeBrowsing = states[1];
+      _parental = states[2];
+      _safeSearch = states[3];
+      _busy = false;
+      _error = errors.isEmpty ? null : errors.join(' ');
+      _setPauseRemaining(remaining);
+    });
   }
+
+  Future<void> _toggle(
+    String title,
+    ToggleState state,
+    Future<void> Function(bool) apply,
+  ) async {
+    if (_busy || (!state.isReady && !state.isMixed)) return;
+    bool? next = !state.isOn;
+    if (state.isMixed) {
+      next = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('$title differs across instances'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Disable all'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Enable all'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (!mounted || next == null) return;
+    await _syncProtection(() => apply(next!));
+  }
+
+  void _setPauseRemaining(Duration? remaining) {
+    _pauseTimer?.cancel();
+    _pauseTimer = null;
+    _pauseUntil = remaining == null || remaining <= Duration.zero
+        ? null
+        : DateTime.now().add(remaining);
+    if (_pauseUntil == null) return;
+    _pauseTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_pauseUntil!.isAfter(DateTime.now())) {
+        setState(() {});
+      } else {
+        _pauseTimer?.cancel();
+        _pauseTimer = null;
+        _pauseUntil = null;
+        _syncProtection();
+      }
+    });
+  }
+
+  Future<void> _showPauseOptions() async {
+    final result = await showModalBottomSheet<_PauseChoice>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => const _PauseProtectionSheet(),
+    );
+    if (result != null && mounted) {
+      await _syncProtection(
+        () => widget.source.setProtection(false, pauseFor: result.duration),
+      );
+    }
+  }
+
+  String? get _pauseSubtitle {
+    final until = _pauseUntil;
+    if (until == null) return null;
+    final remaining = until.difference(DateTime.now());
+    if (remaining <= Duration.zero) return null;
+    final minutes = remaining.inMinutes;
+    final seconds = remaining.inSeconds.remainder(60);
+    return 'Paused · ${minutes > 0 ? '${minutes}m ' : ''}${seconds}s remaining';
+  }
+
+  void _toggleProtection() =>
+      _toggle('Protection', _protection, widget.source.setProtection);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: InkWell(
-          onTap: () => _showInstanceSwitcher(context),
+          onTap: _busy ? null : () => _showInstanceSwitcher(context),
           borderRadius: BorderRadius.circular(12),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -250,10 +404,15 @@ class _HomePageState extends State<_Dashboard> {
             ),
           ),
         ),
-        actions: const [
-          _QueryLogButton(),
-          _SettingsButton(),
-          _ProtectionToggleButton(),
+        actions: [
+          const _QueryLogButton(),
+          IconButton.filledTonal(
+            style: _primaryContainerIconButtonStyle(context),
+            icon: const Icon(Icons.settings),
+            tooltip: 'Settings',
+            onPressed: _busy ? null : _settings,
+          ),
+          _masterButton(context),
         ],
       ),
       body: SafeArea(
@@ -264,9 +423,7 @@ class _HomePageState extends State<_Dashboard> {
             builder: (context, asyncSnap) {
               final data = asyncSnap.data;
               if (data != null) {
-                return _scrollable(
-                  _StatsBody(snapshot: data, protectionsKey: _protectionsKey),
-                );
+                return _scrollable(_StatsBody(snapshot: data));
               }
               if (asyncSnap.hasError) {
                 return _scrollable(
@@ -294,7 +451,104 @@ class _HomePageState extends State<_Dashboard> {
       physics: const AlwaysScrollableScrollPhysics(),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-        child: child,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 16,
+          children: [_controls(), child],
+        ),
+      ),
+    );
+  }
+
+  Widget _masterButton(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    if (_busy || _protection.isLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(14),
+        child: SizedBox.square(
+          dimension: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    if (!_protection.isReady) {
+      return IconButton.filledTonal(
+        icon: Icon(
+          _protection.isMixed ? Icons.shield_moon_outlined : Icons.refresh,
+        ),
+        tooltip: _protection.isMixed
+            ? 'Protection differs across instances'
+            : 'Retry protection status',
+        onPressed: _protection.isMixed ? _toggleProtection : _syncProtection,
+      );
+    }
+    final on = _protection.isOn;
+    return IconButton.filled(
+      style: IconButton.styleFrom(
+        backgroundColor: on ? scheme.error : scheme.primary,
+        foregroundColor: on ? scheme.onError : scheme.onPrimary,
+      ),
+      icon: Icon(on ? Icons.shield_outlined : Icons.shield),
+      tooltip: on ? 'Disable protection' : 'Enable protection',
+      onPressed: _toggleProtection,
+    );
+  }
+
+  Widget _controls() {
+    final ds = widget.source;
+    if (_protection.isLoading) {
+      return const Card.filled(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+    return Card.filled(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          if (_busy) const LinearProgressIndicator(),
+          if (_error != null)
+            ListTile(
+              title: Text(_error!),
+              trailing: TextButton(
+                onPressed: _busy ? null : _syncProtection,
+                child: const Text('Retry'),
+              ),
+            ),
+          _CompactToggle(
+            label: 'Protection',
+            icon: Icons.shield,
+            state: _protection,
+            onTap: _busy ? null : _toggleProtection,
+            subtitle: _protection.isOff ? _pauseSubtitle : null,
+            extraAction: IconButton.filledTonal(
+              style: _primaryContainerIconButtonStyle(context),
+              tooltip: 'Pause protection',
+              onPressed: !_busy && _protection.isReady
+                  ? _showPauseOptions
+                  : null,
+              icon: const Icon(Icons.timer_outlined),
+            ),
+          ),
+          for (final (label, icon, state, apply) in [
+            (
+              'Safe Browsing',
+              Icons.coronavirus,
+              _safeBrowsing,
+              ds.setSafeBrowsing,
+            ),
+            ('Parental Control', Icons.person, _parental, ds.setParental),
+            ('Safe Search', Icons.search, _safeSearch, ds.setSafeSearch),
+          ])
+            _CompactToggle(
+              label: label,
+              icon: icon,
+              state: state,
+              onTap: _busy ? null : () => _toggle(label, state, apply),
+            ),
+        ],
       ),
     );
   }
@@ -302,8 +556,7 @@ class _HomePageState extends State<_Dashboard> {
 
 class _StatsBody extends StatelessWidget {
   final StatsSnapshot snapshot;
-  final Key? protectionsKey;
-  const _StatsBody({required this.snapshot, this.protectionsKey});
+  const _StatsBody({required this.snapshot});
 
   @override
   Widget build(BuildContext context) {
@@ -312,7 +565,6 @@ class _StatsBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 16.0,
       children: [
-        _ProtectionsCard(key: protectionsKey),
         if (snapshot.unavailable.isNotEmpty)
           Text(
             'Partial statistics. Unavailable: ${snapshot.unavailable.join(", ")}',
@@ -428,258 +680,6 @@ class _StatsBody extends StatelessWidget {
   }
 }
 
-class _ProtectionsCard extends StatefulWidget {
-  const _ProtectionsCard({super.key});
-
-  @override
-  State<_ProtectionsCard> createState() => _ProtectionsCardState();
-}
-
-class _ProtectionsCardState extends State<_ProtectionsCard> {
-  ToggleState _safeBrowsing = ToggleState.loading;
-  ToggleState _parental = ToggleState.loading;
-  ToggleState _safeSearch = ToggleState.loading;
-  bool _loaded = false;
-  bool _loading = true;
-  String? _error;
-  DateTime? _pauseUntil;
-  Timer? _pauseTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  void reload() => _load();
-
-  @override
-  void dispose() {
-    _pauseTimer?.cancel();
-    super.dispose();
-  }
-
-  void _setPauseRemaining(Duration? remaining) {
-    _pauseTimer?.cancel();
-    _pauseTimer = null;
-    _pauseUntil = remaining == null || remaining <= Duration.zero
-        ? null
-        : DateTime.now().add(remaining);
-    if (_pauseUntil == null) return;
-    _pauseTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      if (_pauseUntil!.isAfter(DateTime.now())) {
-        setState(() {});
-      } else {
-        _pauseTimer?.cancel();
-        _pauseTimer = null;
-        _pauseUntil = null;
-        _load();
-      }
-    });
-  }
-
-  Future<void> _load() async {
-    if (!_loaded) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
-    try {
-      final ds = dataSource!;
-      final results = await Future.wait([
-        ds.protectionSummary(),
-        ds.safeBrowsingEnabled(),
-        ds.parentalEnabled(),
-        ds.safeSearchEnabled(),
-      ]);
-      if (!mounted) return;
-      final protection = results[0] as ProtectionSummary;
-      protectionStatus.value = protection.state;
-      _setPauseRemaining(protection.remaining);
-      setState(() {
-        _safeBrowsing = results[1] as ToggleState;
-        _parental = results[2] as ToggleState;
-        _safeSearch = results[3] as ToggleState;
-        _loading = false;
-        _loaded = true;
-        _error = null;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        if (!_loaded) _error = e.toString();
-      });
-    }
-  }
-
-  Future<void> _toggleProtection() async {
-    final current = protectionStatus.value;
-    if (!current.isReady) return;
-    final next = !current.isOn;
-    protectionStatus.value = next ? ToggleState.on : ToggleState.off;
-    try {
-      await dataSource!.setProtection(next);
-      if (next) _setPauseRemaining(null);
-    } catch (e) {
-      protectionStatus.value = current;
-      if (!mounted) return;
-      showMessage(context, 'Failed to update protection', error: true);
-    }
-  }
-
-  Future<void> _pauseProtection(Duration? duration) async {
-    final previous = protectionStatus.value;
-    protectionStatus.value = ToggleState.off;
-    _setPauseRemaining(duration);
-    try {
-      await dataSource!.setProtection(false, pauseFor: duration);
-    } catch (e) {
-      protectionStatus.value = previous;
-      _setPauseRemaining(null);
-      if (mounted) {
-        showMessage(context, 'Failed to pause protection', error: true);
-      }
-    }
-  }
-
-  Future<void> _showPauseOptions() async {
-    final result = await showModalBottomSheet<_PauseChoice>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => const _PauseProtectionSheet(),
-    );
-    if (result != null) await _pauseProtection(result.duration);
-  }
-
-  String? get _pauseSubtitle {
-    final until = _pauseUntil;
-    if (until == null) return null;
-    final remaining = until.difference(DateTime.now());
-    if (remaining <= Duration.zero) return null;
-    final minutes = remaining.inMinutes;
-    final seconds = remaining.inSeconds.remainder(60);
-    return 'Paused · ${minutes > 0 ? '${minutes}m ' : ''}${seconds}s remaining';
-  }
-
-  Future<void> _toggle({
-    required String label,
-    required ToggleState current,
-    required Future<void> Function(bool) apply,
-    required void Function(ToggleState) commit,
-  }) async {
-    if (!current.isReady) return;
-    final next = !current.isOn;
-    commit(next ? ToggleState.on : ToggleState.off);
-    try {
-      await apply(next);
-    } catch (e) {
-      if (!mounted) return;
-      commit(current);
-      showMessage(context, 'Failed to update $label', error: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_loading) {
-      return Card.filled(
-        child: const Padding(
-          padding: EdgeInsets.all(32),
-          child: Center(child: CircularProgressIndicator()),
-        ),
-      );
-    }
-    if (_error != null) {
-      return Card.filled(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text('Could not load protection settings.'),
-              ),
-              TextButton(onPressed: _load, child: const Text('Retry')),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return ValueListenableBuilder<ToggleState>(
-      valueListenable: protectionStatus,
-      builder: (context, overallProtection, _) {
-        return Card.filled(
-          margin: EdgeInsets.zero,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Column(
-              children: [
-                _CompactToggle(
-                  label: 'Protection',
-                  icon: Icons.shield,
-                  state: overallProtection,
-                  onTap: _toggleProtection,
-                  subtitle: _pauseSubtitle,
-                  extraAction: IconButton.filledTonal(
-                    style: _primaryContainerIconButtonStyle(context),
-                    tooltip: 'Pause protection',
-                    onPressed: overallProtection.isReady
-                        ? _showPauseOptions
-                        : null,
-                    icon: const Icon(Icons.timer_outlined),
-                  ),
-                ),
-                _CompactToggle(
-                  label: 'Safe Browsing',
-                  icon: Icons.coronavirus,
-                  state: _safeBrowsing,
-                  onTap: () {
-                    _toggle(
-                      label: 'Safe Browsing',
-                      current: _safeBrowsing,
-                      apply: dataSource!.setSafeBrowsing,
-                      commit: (val) => setState(() => _safeBrowsing = val),
-                    );
-                  },
-                ),
-                _CompactToggle(
-                  label: 'Parental Control',
-                  icon: Icons.person,
-                  state: _parental,
-                  onTap: () {
-                    _toggle(
-                      label: 'Parental Control',
-                      current: _parental,
-                      apply: dataSource!.setParental,
-                      commit: (val) => setState(() => _parental = val),
-                    );
-                  },
-                ),
-                _CompactToggle(
-                  label: 'Safe Search',
-                  icon: Icons.search,
-                  state: _safeSearch,
-                  onTap: () {
-                    _toggle(
-                      label: 'Safe Search',
-                      current: _safeSearch,
-                      apply: dataSource!.setSafeSearch,
-                      commit: (val) => setState(() => _safeSearch = val),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _PauseChoice {
   const _PauseChoice(this.duration);
 
@@ -692,7 +692,7 @@ class _PauseProtectionSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -732,7 +732,7 @@ class _CompactToggle extends StatelessWidget {
   final String label;
   final IconData icon;
   final ToggleState state;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String? subtitle;
   final Widget? extraAction;
 
@@ -747,7 +747,7 @@ class _CompactToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final disabled = !state.isReady;
+    final disabled = onTap == null || (!state.isReady && !state.isMixed);
     final mixed = state.isMixed;
     final scheme = Theme.of(context).colorScheme;
 
@@ -782,20 +782,14 @@ class _CompactToggle extends StatelessWidget {
         children: [
           if (extraAction != null) ...[extraAction!, const SizedBox(width: 8)],
           if (mixed)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Text(
-                'Mixed',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurface.withValues(alpha: 0.5),
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+            const Text('Mixed')
+          else if (state == ToggleState.unavailable)
+            const Icon(Icons.help_outline, semanticLabel: 'Unavailable')
+          else
+            Switch(
+              value: state.isOn,
+              onChanged: disabled ? null : (_) => onTap!(),
             ),
-          Switch(
-            value: state.isOn,
-            onChanged: disabled ? null : (_) => onTap(),
-          ),
         ],
       ),
       onTap: disabled ? null : onTap,
@@ -854,20 +848,6 @@ class _QueryLogButton extends StatelessWidget {
   }
 }
 
-class _SettingsButton extends StatelessWidget {
-  const _SettingsButton();
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton.filledTonal(
-      style: _primaryContainerIconButtonStyle(context),
-      icon: const Icon(Icons.settings),
-      tooltip: 'Settings',
-      onPressed: () => Navigator.pushNamed(context, '/settings'),
-    );
-  }
-}
-
 ButtonStyle _primaryContainerIconButtonStyle(BuildContext context) {
   final scheme = Theme.of(context).colorScheme;
   return IconButton.styleFrom(
@@ -876,78 +856,4 @@ ButtonStyle _primaryContainerIconButtonStyle(BuildContext context) {
     disabledBackgroundColor: scheme.onSurface.withValues(alpha: 0.12),
     disabledForegroundColor: scheme.onSurface.withValues(alpha: 0.38),
   );
-}
-
-class _ProtectionToggleButton extends StatefulWidget {
-  const _ProtectionToggleButton();
-
-  @override
-  State<_ProtectionToggleButton> createState() =>
-      _ProtectionToggleButtonState();
-}
-
-class _ProtectionToggleButtonState extends State<_ProtectionToggleButton> {
-  @override
-  void initState() {
-    super.initState();
-    if (instanceConfigured && protectionStatus.value.isLoading) {
-      dataSource!
-          .protectionEnabled()
-          .then((v) {
-            if (mounted) protectionStatus.value = v;
-          })
-          .catchError((_) {});
-    }
-  }
-
-  Future<void> _toggle() async {
-    final current = protectionStatus.value;
-    if (!current.isReady) return;
-    final next = !current.isOn;
-    protectionStatus.value = next ? ToggleState.on : ToggleState.off;
-    try {
-      await dataSource!.setProtection(next);
-    } catch (e) {
-      protectionStatus.value = current;
-      if (!mounted) return;
-      showMessage(context, 'Could not toggle protection: $e', error: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return ValueListenableBuilder<ToggleState>(
-      valueListenable: protectionStatus,
-      builder: (context, value, _) {
-        if (value.isLoading) {
-          return IconButton.filledTonal(
-            icon: const SizedBox(
-              height: 16,
-              width: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            onPressed: null,
-          );
-        }
-        if (value.isMixed) {
-          return IconButton.filledTonal(
-            icon: const Icon(Icons.shield_moon_outlined),
-            tooltip: 'Protection differs across instances',
-            onPressed: null,
-          );
-        }
-        final on = value.isOn;
-        return IconButton.filled(
-          style: IconButton.styleFrom(
-            backgroundColor: on ? scheme.error : scheme.primary,
-            foregroundColor: on ? scheme.onError : scheme.onPrimary,
-          ),
-          icon: Icon(on ? Icons.shield_outlined : Icons.shield),
-          tooltip: on ? 'Disable protection' : 'Enable protection',
-          onPressed: _toggle,
-        );
-      },
-    );
-  }
 }

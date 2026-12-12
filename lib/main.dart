@@ -15,11 +15,6 @@ final activeSource = ValueNotifier<DataSource?>(null);
 DataSource? get dataSource => activeSource.value;
 set dataSource(DataSource? value) => activeSource.value = value;
 
-/// Shared protection state — both the AppBar toggle and the protections card listen to it.
-final ValueNotifier<ToggleState> protectionStatus = ValueNotifier(
-  ToggleState.loading,
-);
-
 /// Active instance label, surfaced in the home AppBar. Updated by initAdGuardHome
 /// callers and the instance switcher.
 final ValueNotifier<String?> activeInstanceName = ValueNotifier(null);

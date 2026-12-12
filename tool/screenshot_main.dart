@@ -20,7 +20,6 @@ Future<void> main() async {
   app.adGuardHome = client;
   app.dataSource = SingleDataSource(client);
   app.activeInstanceName.value = 'Demo instance';
-  app.protectionStatus.value = ToggleState.loading;
   themeModeNotifier.value = ThemeMode.light;
 
   runApp(const AdGuardHomeClientApp(useDynamicColors: false));

@@ -22,7 +22,6 @@ Future<void> _install(String? id, DataSource? next) async {
   final old = dataSource;
   adGuardHome = next?.clients.first;
   activeInstanceName.value = activeLabelFor(id);
-  protectionStatus.value = ToggleState.loading;
   dataSource = next;
   if (old != null) await _close(old.clients);
 }

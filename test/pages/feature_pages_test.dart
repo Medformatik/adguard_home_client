@@ -21,7 +21,6 @@ void main() {
     );
     app.adGuardHome = client;
     app.dataSource = SingleDataSource(client);
-    app.protectionStatus.value = ToggleState.loading;
   });
 
   tearDown(() {

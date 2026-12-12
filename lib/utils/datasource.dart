@@ -7,9 +7,9 @@ import 'package:adguard_home_client/interface/stats.dart';
 import 'package:adguard_home_client/generated_api/export.dart'
     hide BlockedService;
 
-/// Tri-state for toggles. [mixed] is only produced by [UnifiedDataSource]
+/// State for toggles. [mixed] is only produced by [UnifiedDataSource]
 /// when underlying instances disagree. [loading] is the initial state.
-enum ToggleState { loading, on, off, mixed }
+enum ToggleState { loading, on, off, mixed, unavailable }
 
 extension ToggleStateX on ToggleState {
   bool get isOn => this == ToggleState.on;
@@ -26,6 +26,13 @@ ToggleState toggleStateFromBools(Iterable<bool> values) {
   if (list.every((v) => v)) return ToggleState.on;
   if (list.every((v) => !v)) return ToggleState.off;
   return ToggleState.mixed;
+}
+
+class UnavailableServers implements Exception {
+  const UnavailableServers(this.names);
+  final List<String> names;
+  @override
+  String toString() => 'Unavailable: ${names.join(", ")}';
 }
 
 class ProtectionSummary {
@@ -389,7 +396,7 @@ class UnifiedDataSource implements DataSource {
       }),
     );
     if (values.isEmpty && unavailable.isNotEmpty) {
-      throw StateError('Unavailable: ${unavailable.join(", ")}');
+      throw UnavailableServers(unavailable);
     }
     return (values: values, unavailable: unavailable);
   }
@@ -493,12 +500,24 @@ class UnifiedDataSource implements DataSource {
     Future<bool> Function(AdGuardHome) read,
   ) async {
     if (clients.isEmpty) return ToggleState.off;
-    final values = await Future.wait(clients.map(read));
-    return toggleStateFromBools(values);
+    final result = await _read(clients.asMap().keys, (i) => read(clients[i]));
+    if (result.unavailable.isNotEmpty)
+      throw UnavailableServers(result.unavailable);
+    return toggleStateFromBools(result.values.values);
   }
 
   Future<void> _fanOut(Future<void> Function(AdGuardHome) write) async {
-    await Future.wait(clients.map(write));
+    final failed = <String>[];
+    await Future.wait(
+      clients.asMap().entries.map((item) async {
+        try {
+          await write(item.value);
+        } catch (_) {
+          failed.add(names[item.key]);
+        }
+      }),
+    );
+    if (failed.isNotEmpty) throw UnavailableServers(failed);
   }
 
   @override
@@ -510,13 +529,19 @@ class UnifiedDataSource implements DataSource {
     if (clients.isEmpty) {
       return const ProtectionSummary(state: ToggleState.off);
     }
-    final infos = await Future.wait(clients.map((c) => c.protectionInfo()));
+    final result = await _read(
+      clients.asMap().keys,
+      (i) => clients[i].protectionInfo(),
+    );
+    if (result.unavailable.isNotEmpty)
+      throw UnavailableServers(result.unavailable);
+    final infos = result.values.values;
     final state = toggleStateFromBools(infos.map((info) => info.enabled));
     final durations = infos
         .map((info) => info.remaining)
         .whereType<Duration>()
         .toList();
-    final remaining = state.isOff && durations.length == infos.length
+    final remaining = durations.isNotEmpty
         ? durations.reduce((a, b) => a < b ? a : b)
         : null;
     return ProtectionSummary(state: state, remaining: remaining);
