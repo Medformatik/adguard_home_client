@@ -1,7 +1,8 @@
 import 'package:adguard_home_client/generated_api/export.dart';
 import 'package:adguard_home_client/main.dart';
 import 'package:adguard_home_client/utils/messages.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 
 class PrivacySettingsPage extends StatefulWidget {
   const PrivacySettingsPage({super.key});
@@ -11,6 +12,9 @@ class PrivacySettingsPage extends StatefulWidget {
 }
 
 class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
+  late final _source = dataSource!;
+  late GetQueryLogConfigResponse _originalQuery;
+  late GetStatsConfigResponse _originalStats;
   final _queryIgnored = TextEditingController();
   final _statsIgnored = TextEditingController();
   GetQueryLogConfigResponse? _query;
@@ -44,8 +48,8 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
     setState(() => _error = null);
     try {
       final values = await Future.wait([
-        dataSource!.getQueryLogConfig(),
-        dataSource!.getStatsConfig(),
+        _source.getQueryLogConfig(),
+        _source.getStatsConfig(),
       ]);
       if (!mounted) return;
       final query = values[0] as GetQueryLogConfigResponse;
@@ -53,8 +57,8 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
       _queryIgnored.text = query.ignored.join('\n');
       _statsIgnored.text = stats.ignored.join('\n');
       setState(() {
-        _query = query;
-        _stats = stats;
+        _query = _originalQuery = query;
+        _stats = _originalStats = stats;
       });
     } catch (error) {
       if (mounted) setState(() => _error = error);
@@ -110,31 +114,73 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
     });
   }
 
+  Map<String, Object?> _changes(
+    Map<String, Object?> original,
+    Map<String, Object?> edited,
+    TextEditingController ignored,
+  ) {
+    final changes = <String, Object?>{
+      for (final entry in edited.entries)
+        if (entry.key != 'ignored' && original[entry.key] != entry.value)
+          entry.key: entry.value,
+    };
+    final previous = original['ignored'] as List<String>;
+    if (ignored.text == previous.join('\n')) return changes;
+    final domains = _domains(ignored);
+    if (!listEquals(previous, domains)) {
+      changes['ignored'] = domains;
+    }
+    return changes;
+  }
+
   Future<void> _save() async {
+    if (_saving) return;
+    final queryChanges = _changes(
+      _originalQuery.toJson(),
+      _query!.toJson(),
+      _queryIgnored,
+    );
+    final statsChanges = _changes(
+      _originalStats.toJson(),
+      _stats!.toJson(),
+      _statsIgnored,
+    );
     setState(() => _saving = true);
+    var querySaved = false;
     try {
-      final query = _query!;
-      final stats = _stats!;
-      await dataSource!.updateQueryLogConfig(
-        GetQueryLogConfigResponse(
-          enabled: query.enabled,
-          interval: query.interval,
-          anonymizeClientIp: query.anonymizeClientIp,
-          ignored: _domains(_queryIgnored),
-          ignoredEnabled: query.ignoredEnabled,
-        ),
-      );
-      await dataSource!.updateStatsConfig(
-        GetStatsConfigResponse(
-          enabled: stats.enabled,
-          interval: stats.interval,
-          ignored: _domains(_statsIgnored),
-          ignoredEnabled: stats.ignoredEnabled,
-        ),
-      );
+      // Both endpoints replace the whole document. Re-read just before
+      // writing and advance each section's baseline only after it succeeds.
+      if (queryChanges.isNotEmpty) {
+        final latest = await _source.getQueryLogConfig();
+        final next = GetQueryLogConfigResponse.fromJson({
+          ...latest.toJson(),
+          ...queryChanges,
+        });
+        await _source.updateQueryLogConfig(next);
+        querySaved = true;
+        if (mounted) {
+          _query = _originalQuery = next;
+          _queryIgnored.text = next.ignored.join('\n');
+        }
+      }
+      if (statsChanges.isNotEmpty) {
+        final latest = await _source.getStatsConfig();
+        final next = GetStatsConfigResponse.fromJson({
+          ...latest.toJson(),
+          ...statsChanges,
+        });
+        await _source.updateStatsConfig(next);
+        if (mounted) {
+          _stats = _originalStats = next;
+          _statsIgnored.text = next.ignored.join('\n');
+        }
+      }
       if (mounted) showMessage(context, 'Privacy settings saved');
     } catch (error) {
-      if (mounted) showMessage(context, 'Could not save: $error', error: true);
+      final message = querySaved
+          ? 'Query log saved. Could not save statistics'
+          : 'Could not save';
+      if (mounted) showMessage(context, '$message: $error', error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -184,6 +230,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
   }) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
     child: DropdownButtonFormField<num>(
+      key: ValueKey(value),
       initialValue: value,
       decoration: const InputDecoration(labelText: 'Retention period'),
       items: [
@@ -217,127 +264,131 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
           const SizedBox(width: 8),
         ],
       ),
-      body: _error != null
-          ? Center(
-              child: FilledButton.tonalIcon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                label: Text('Retry: $_error'),
-              ),
-            )
-          : query == null || stats == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-              children: [
-                _sectionTitle('Query log'),
-                Card.filled(
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        secondary: const Icon(Icons.receipt_long_outlined),
-                        title: const Text('Record queries'),
-                        value: query.enabled,
-                        onChanged: (value) => _updateQuery(enabled: value),
-                      ),
-                      SwitchListTile(
-                        secondary: const Icon(Icons.visibility_off_outlined),
-                        title: const Text('Anonymize client IP addresses'),
-                        value: query.anonymizeClientIp,
-                        onChanged: (value) => _updateQuery(anonymize: value),
-                      ),
-                      SwitchListTile(
-                        secondary: const Icon(Icons.rule_outlined),
-                        title: const Text('Exclude listed domains'),
-                        value: query.ignoredEnabled ?? false,
-                        onChanged: (value) =>
-                            _updateQuery(ignoredEnabled: value),
-                      ),
-                      _retentionDropdown(
-                        value: query.interval,
-                        onChanged: (value) => _updateQuery(interval: value),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        child: TextField(
-                          controller: _queryIgnored,
-                          minLines: 2,
-                          maxLines: 5,
-                          decoration: const InputDecoration(
-                            labelText: 'Excluded domains',
-                            hintText: 'one.example per line',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _sectionTitle('Statistics'),
-                Card.filled(
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        secondary: const Icon(Icons.analytics_outlined),
-                        title: const Text('Collect statistics'),
-                        value: stats.enabled,
-                        onChanged: (value) => _updateStats(enabled: value),
-                      ),
-                      SwitchListTile(
-                        secondary: const Icon(Icons.rule_outlined),
-                        title: const Text('Exclude listed domains'),
-                        value: stats.ignoredEnabled ?? false,
-                        onChanged: (value) =>
-                            _updateStats(ignoredEnabled: value),
-                      ),
-                      _retentionDropdown(
-                        value: stats.interval,
-                        onChanged: (value) => _updateStats(interval: value),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        child: TextField(
-                          controller: _statsIgnored,
-                          minLines: 2,
-                          maxLines: 5,
-                          decoration: const InputDecoration(
-                            labelText: 'Excluded domains',
-                            hintText: 'one.example per line',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _sectionTitle('Delete data'),
-                Card.filled(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.delete_sweep_outlined),
-                        title: const Text('Clear query log'),
-                        onTap: () => _confirmDestructive(
-                          title: 'Clear query log',
-                          message: 'Permanently delete all recorded queries?',
-                          actionLabel: 'Clear',
-                          action: dataSource!.clearQueryLog,
-                        ),
-                      ),
-                      ListTile(
-                        leading: const Icon(Icons.restart_alt),
-                        title: const Text('Reset statistics'),
-                        onTap: () => _confirmDestructive(
-                          title: 'Reset statistics',
-                          message:
-                              'Permanently delete all collected statistics?',
-                          actionLabel: 'Reset',
-                          action: dataSource!.resetStats,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+      body: AbsorbPointer(absorbing: _saving, child: _body(query, stats)),
     );
+  }
+
+  Widget _body(
+    GetQueryLogConfigResponse? query,
+    GetStatsConfigResponse? stats,
+  ) {
+    return _error != null
+        ? Center(
+            child: FilledButton.tonalIcon(
+              onPressed: _load,
+              icon: const Icon(Icons.refresh),
+              label: Text('Retry: $_error'),
+            ),
+          )
+        : query == null || stats == null
+        ? const Center(child: CircularProgressIndicator())
+        : ListView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+            children: [
+              _sectionTitle('Query log'),
+              Card.filled(
+                child: Column(
+                  children: [
+                    SwitchListTile(
+                      secondary: const Icon(Icons.receipt_long_outlined),
+                      title: const Text('Record queries'),
+                      value: query.enabled,
+                      onChanged: (value) => _updateQuery(enabled: value),
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.visibility_off_outlined),
+                      title: const Text('Anonymize client IP addresses'),
+                      value: query.anonymizeClientIp,
+                      onChanged: (value) => _updateQuery(anonymize: value),
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.rule_outlined),
+                      title: const Text('Exclude listed domains'),
+                      value: query.ignoredEnabled ?? false,
+                      onChanged: (value) => _updateQuery(ignoredEnabled: value),
+                    ),
+                    _retentionDropdown(
+                      value: query.interval,
+                      onChanged: (value) => _updateQuery(interval: value),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: TextField(
+                        controller: _queryIgnored,
+                        minLines: 2,
+                        maxLines: 5,
+                        decoration: const InputDecoration(
+                          labelText: 'Excluded domains',
+                          hintText: 'one.example per line',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _sectionTitle('Statistics'),
+              Card.filled(
+                child: Column(
+                  children: [
+                    SwitchListTile(
+                      secondary: const Icon(Icons.analytics_outlined),
+                      title: const Text('Collect statistics'),
+                      value: stats.enabled,
+                      onChanged: (value) => _updateStats(enabled: value),
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.rule_outlined),
+                      title: const Text('Exclude listed domains'),
+                      value: stats.ignoredEnabled ?? false,
+                      onChanged: (value) => _updateStats(ignoredEnabled: value),
+                    ),
+                    _retentionDropdown(
+                      value: stats.interval,
+                      onChanged: (value) => _updateStats(interval: value),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: TextField(
+                        controller: _statsIgnored,
+                        minLines: 2,
+                        maxLines: 5,
+                        decoration: const InputDecoration(
+                          labelText: 'Excluded domains',
+                          hintText: 'one.example per line',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _sectionTitle('Delete data'),
+              Card.filled(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.delete_sweep_outlined),
+                      title: const Text('Clear query log'),
+                      onTap: () => _confirmDestructive(
+                        title: 'Clear query log',
+                        message: 'Permanently delete all recorded queries?',
+                        actionLabel: 'Clear',
+                        action: _source.clearQueryLog,
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.restart_alt),
+                      title: const Text('Reset statistics'),
+                      onTap: () => _confirmDestructive(
+                        title: 'Reset statistics',
+                        message: 'Permanently delete all collected statistics?',
+                        actionLabel: 'Reset',
+                        action: _source.resetStats,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
   }
 }

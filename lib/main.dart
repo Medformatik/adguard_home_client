@@ -4,19 +4,16 @@ import 'package:adguard_home_client/utils/datasource.dart';
 import 'package:adguard_home_client/utils/init.dart';
 import 'package:adguard_home_client/utils/instances.dart';
 import 'package:adguard_home_client/utils/theme.dart';
-import 'package:flutter/material.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
 AdGuardHome? adGuardHome;
 
 /// Active live data source — wraps a single instance or fans out across all
 /// configured ones in unified mode.
-DataSource? dataSource;
-
-/// Shared protection state — both the AppBar toggle and the protections card listen to it.
-final ValueNotifier<ToggleState> protectionStatus = ValueNotifier(
-  ToggleState.loading,
-);
+final activeSource = ValueNotifier<DataSource?>(null);
+DataSource? get dataSource => activeSource.value;
+set dataSource(DataSource? value) => activeSource.value = value;
 
 /// Active instance label, surfaced in the home AppBar. Updated by initAdGuardHome
 /// callers and the instance switcher.
@@ -39,12 +36,12 @@ void main() async {
 
   loadThemeMode();
 
-  await Instances.migrateLegacy();
-
-  if (Instances.getActiveId() != null) {
-    await initAdGuardHome();
-    activeInstanceName.value = activeLabelFor(Instances.getActiveId());
+  try {
+    await Instances.migrateLegacy();
+  } catch (_) {
+    debugPrint('Could not finish instance migration. Will retry at launch.');
   }
+  await initAdGuardHome();
 
   runApp(const AdGuardHomeClientApp());
 }

@@ -22,16 +22,16 @@
 ## Features
 
 - **Multi-instance support.** Configure multiple AdGuard Home servers, switch between them from the AppBar, and manage their connection and TLS settings independently.
-- **Unified view.** Aggregate statistics and query-log entries across every configured instance. Shared protection toggles apply to all instances and clearly indicate mixed states.
+- **Unified view.** Combine statistics over the shortest shared retention period and browse logs across servers. Partial results identify unavailable servers. Shared protection controls show mixed or unavailable states and check the result after each change.
 - **Statistics dashboard.** Monitor DNS queries, filtering, Safe Browsing, parental controls, Safe Search, and upstream resolver response counts and latency through trend charts and top-N tables.
-- **Query log.** Search by domain or client, filter allowed, blocked, and rewritten requests, load older entries incrementally, and filter by source instance in Unified mode. Query details can be used to quickly block, unblock, or allow a domain.
+- **Query log.** Search by domain or client, filter allowed, blocked, and rewritten requests, load older entries incrementally, and filter by source instance in Unified mode. Blocking, unblocking, or allowing a domain from query details changes only the server that logged the query, even in Unified mode.
 - **Protection controls.** Toggle master protection, Safe Browsing, parental controls, and Safe Search. Master protection can be paused for a chosen duration and resumed early.
 - **Filters and custom rules.** Enable and manage subscription blocklists and allowlists, refresh filter data, and edit custom filtering rules.
 - **Client management.** Add, edit, and delete persistent clients with per-device filtering, Safe Browsing, parental control, Safe Search, tags, and privacy settings.
 - **DNS rewrites.** Add, enable, disable, and remove custom domain rewrites.
 - **Blocked services.** Search and toggle supported services, then configure weekly periods during which selected services are temporarily allowed.
 - **Privacy and retention.** Configure query logging and statistics collection, retention periods, client-IP anonymization, and domain exclusions. Query logs and statistics can also be cleared independently.
-- **DNS diagnostics.** Inspect resolver and cache configuration, test every configured upstream DNS server, and clear the DNS cache.
+- **DNS diagnostics.** Inspect resolver and cache configuration, test inline upstream DNS servers, and clear the DNS cache. When a server reads its upstreams from a file, diagnostics show the file path and disable the inline test.
 - **HTTPS / TLS** with an optional `Verify TLS certificate` toggle for self-signed certificates.
 - **Material 3 Expressive UI** with Material You dynamic colors, light/dark/system modes, pull-to-refresh, and humanized numbers.
 
@@ -64,17 +64,17 @@ Server configuration screens operate on one AdGuard Home instance at a time. Sel
 1. Open the app and tap **Add instance**.
 2. Enter the AdGuard Home host (IPv4, IPv6, or domain), port (default `3000`), username and password.
 3. Toggle **Use HTTPS** if your instance is reachable over TLS. For self-signed certificates, also disable **Verify TLS certificate**.
-4. Save. The app verifies the connection and loads the latest protection state and statistics.
+4. Save. The app verifies the connection before saving or switching servers. When you reopen the app, you can get to Settings while it loads protection status and statistics.
 5. Add more instances any time and switch between them via the AppBar title — or pick **Unified** to aggregate them all.
 
 ## Build from source
 
-Requires Flutter 3.44 or newer with Dart 3.12 or newer.
+Release builds use Flutter 3.50.1 with Dart 3.14.0 and JDK 17. Use that SDK to reproduce the checked-in dependency versions.
 
 ```bash
 git clone https://github.com/Medformatik/adguard_home_client.git
 cd adguard_home_client
-flutter pub get
+flutter pub get --enforce-lockfile
 flutter run
 ```
 

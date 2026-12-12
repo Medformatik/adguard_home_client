@@ -62,6 +62,21 @@ class AdGuardHome {
   List<String> demoBlockedServiceIds = ['tiktok', 'instagram'];
   Schedule demoBlockedServicesSchedule = const Schedule(timeZone: 'Local');
 
+  static bool validHost(String value) {
+    if (value.startsWith('[') && value.endsWith(']')) {
+      value = value.substring(1, value.length - 1);
+      if (!value.contains(':')) return false;
+    }
+    if (value.contains(':')) {
+      return InternetAddress.tryParse(value)?.type == InternetAddressType.IPv6;
+    }
+    final host = value.endsWith('.')
+        ? value.substring(0, value.length - 1)
+        : value;
+    final label = RegExp(r'^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$');
+    return host.length <= 253 && host.split('.').every(label.hasMatch);
+  }
+
   AdGuardHome({
     required this.host,
     this.basePath = '/control',
@@ -74,8 +89,15 @@ class AdGuardHome {
     this.verifySsl = true,
   }) {
     if (!isDemo) {
-      final scheme = tls ? 'https' : 'http';
-      final baseUrl = '$scheme://$host:$port$basePath';
+      if (!validHost(host) || port < 1 || port > 65535) {
+        throw const FormatException('Invalid server address');
+      }
+      final baseUrl = Uri(
+        scheme: tls ? 'https' : 'http',
+        host: host,
+        port: port,
+        path: basePath,
+      ).toString();
       final headers = <String, String>{
         'Accept': 'application/json, text/plain, */*',
       };
@@ -125,85 +147,18 @@ class AdGuardHome {
     String method = 'GET',
     dynamic data,
     Map? jsonData,
-    Map<String, String>? params,
+    Map<String, dynamic>? params,
   }) async {
-    /* 
-    Handle a request to the AdGuard Home instance.
-
-    Make a request against the AdGuard Home API and handles the response.
-
-    Args:
-      uri: The request URI on the AdGuard Home API to call.
-      method: HTTP method to use for the request; e.g., GET, POST.
-      data: RAW HTTP request data to send with the request.
-      json_data: Dictionary of data to send as JSON with the request.
-      params: Mapping of request parameters to send with the request.
-
-    Returns:
-      The response from the API. In case the response is a JSON response,
-      the method will return a decoded JSON response as a Python
-      dictionary. In other cases, it will return the RAW text response.
-
-    Raises:
-      AdGuardHomeConnectionError: An error occurred while communicating
-        with the AdGuard Home instance (connection issues).
-      AdGuardHomeError: An error occurred while processing the
-        response from the AdGuard Home instance (invalid data).
-    */
-
     if (isDemo) return _demoResponse(uri, data, params);
 
-    String scheme = tls ? 'https' : 'http';
-    String url = '$scheme://$host:$port$basePath/$uri';
-
-    String? auth;
-
-    Map<String, String> headers = {
-      'Accept': 'application/json, text/plain, */*',
-    };
-
-    if (userAgent != null) {
-      headers['User-Agent'] = userAgent!;
-    }
-
-    if (username != null && password != null) {
-      auth = 'Basic ${base64Encode(utf8.encode('$username:$password'))}';
-      headers['authorization'] = auth;
-    }
-
-    if (_session == null) {
-      return {'error': 'Session not initialized'};
-    }
-
-    late final Response response;
-
-    try {
-      response = await _session!.fetch(
-        RequestOptions(
-          method: method,
-          path: url,
-          headers: headers,
-          data: data,
-          connectTimeout: Duration(milliseconds: requestTimeout),
-          queryParameters: params,
-        ),
-      );
-    } on DioException catch (e) {
-      if (e.response != null) {
-        debugPrint('AdGuardHome request failed: ${e.response!.statusCode}');
-      } else {
-        debugPrint('AdGuardHome request error: ${e.message}');
-      }
-      rethrow;
-    }
+    final response = await _session!.request<dynamic>(
+      '/$uri',
+      options: Options(method: method),
+      data: jsonData ?? data,
+      queryParameters: params,
+    );
 
     String? contentType = response.headers.value('Content-Type');
-
-    if ([4, 5].contains(response.statusCode! ~/ 100)) {
-      if (contentType == 'application/json') {
-        debugPrint('AdGuardHomeError: ${response.statusCode}');
-      }
-    }
 
     if (contentType != null && contentType.contains('application/json')) {
       var data = response.data;
@@ -322,7 +277,7 @@ class AdGuardHome {
   Map<String, dynamic> _demoResponse(
     String uri,
     dynamic data,
-    Map<String, String>? params,
+    Map<String, dynamic>? params,
   ) {
     switch (uri) {
       case 'status':

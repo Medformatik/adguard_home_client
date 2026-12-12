@@ -28,6 +28,13 @@ class Instance {
     required this.username,
   });
 
+  String get address {
+    final displayHost = host.contains(':') && !host.startsWith('[')
+        ? '[$host]'
+        : host;
+    return "${tls ? 'https' : 'http'}://$displayHost:$port";
+  }
+
   Map<String, dynamic> toMap() => {
     'name': name,
     'host': host,
@@ -42,9 +49,9 @@ class Instance {
       id: id,
       name: (data['name'] ?? '').toString(),
       host: (data['host'] ?? '').toString(),
-      port: (data['port'] ?? 3000) as int,
-      tls: (data['tls'] ?? false) as bool,
-      verifySsl: (data['verifySsl'] ?? true) as bool,
+      port: int.tryParse('${data['port'] ?? 3000}') ?? 0,
+      tls: data['tls'] == true,
+      verifySsl: data['verifySsl'] != false,
       username: (data['username'] ?? '').toString(),
     );
   }
@@ -64,21 +71,17 @@ class Instances {
   }
 
   static List<Instance> list() {
-    final keys = _box.keys.cast<String>().toList()..sort();
+    final keys = _box.keys.whereType<String>().toList()..sort();
     return [
       for (final key in keys)
-        if (_box.get(key) is Map)
-          Instance.fromMap(
-            key,
-            Map<String, dynamic>.from(_box.get(key) as Map),
-          ),
+        if (_box.get(key) is Map) Instance.fromMap(key, _box.get(key) as Map),
     ];
   }
 
   static Instance? get(String id) {
     final raw = _box.get(id);
     if (raw is! Map) return null;
-    return Instance.fromMap(id, Map<String, dynamic>.from(raw));
+    return Instance.fromMap(id, raw);
   }
 
   static Future<void> save(Instance instance) async {
@@ -86,15 +89,39 @@ class Instances {
   }
 
   static Future<void> delete(String id) async {
-    await _box.delete(id);
     await _secure.delete(key: _passwordKey(id));
-    if (getActiveId() == id) {
-      final remaining = list();
-      await setActiveId(remaining.isEmpty ? null : remaining.first.id);
+    await _box.delete(id);
+    await normalizeActiveId();
+  }
+
+  static Future<String?> normalizeActiveId() async {
+    final id = getActiveId();
+    if (id == null) return null;
+    final remaining = list();
+    if (id == unifiedId ? remaining.length >= 2 : get(id) != null) return id;
+    final next = remaining.firstOrNull?.id;
+    await setActiveId(next);
+    return next;
+  }
+
+  static Future<void> saveWithPassword(
+    Instance instance,
+    String password,
+  ) async {
+    final old = await getPassword(instance.id);
+    await setPassword(instance.id, password);
+    try {
+      await save(instance);
+    } catch (_) {
+      await _secure.write(key: _passwordKey(instance.id), value: old);
+      rethrow;
     }
   }
 
-  static String? getActiveId() => _settings.get(_activeIdKey) as String?;
+  static String? getActiveId() {
+    final id = _settings.get(_activeIdKey);
+    return id is String ? id : null;
+  }
 
   static Future<void> setActiveId(String? id) async {
     if (id == null) {
@@ -114,29 +141,52 @@ class Instances {
   /// stored under flat keys in `settings` + secure key `password`) into the new
   /// instances repository. Idempotent.
   static Future<void> migrateLegacy() async {
-    if (_settings.get(_migratedKey) == true) return;
-    final oldHost = _settings.get('host') as String?;
-    final oldPort = _settings.get('port') as int?;
-    final oldUser = _settings.get('username') as String?;
-
-    if (oldHost != null && oldPort != null && oldUser != null && _box.isEmpty) {
-      final id = generateId();
-      final instance = Instance(
-        id: id,
-        name: 'Default',
-        host: oldHost,
-        port: oldPort,
-        tls: (_settings.get('tls') ?? false) as bool,
-        verifySsl: (_settings.get('verifySsl') ?? true) as bool,
-        username: oldUser,
-      );
-      await save(instance);
-      final pass = await _secure.read(key: 'password');
-      if (pass != null) {
-        await setPassword(id, pass);
+    const keys = ['host', 'port', 'username', 'tls', 'verifySsl'];
+    if (_settings.get(_migratedKey) != true) {
+      final host = _settings.get('host');
+      final port = _settings.get('port');
+      final user = _settings.get('username');
+      if (host is String && port is int && user is String) {
+        // Resume an interrupted copy without creating another instance.
+        final matches = list().where(
+          (i) =>
+              i.name == 'Default' &&
+              i.host == host &&
+              i.port == port &&
+              i.username == user,
+        );
+        if (_box.isEmpty || matches.length == 1) {
+          final instance =
+              matches.firstOrNull ??
+              Instance(
+                id: 'legacy',
+                name: 'Default',
+                host: host,
+                port: port,
+                username: user,
+                tls: _settings.get('tls') == true,
+                verifySsl: _settings.get('verifySsl') != false,
+              );
+          final pass = await _secure.read(key: 'password');
+          if (pass != null && await getPassword(instance.id) == null) {
+            await setPassword(instance.id, pass);
+            if (await getPassword(instance.id) != pass) {
+              throw StateError('Could not migrate password');
+            }
+          }
+          await save(instance);
+          if (getActiveId() == null) await setActiveId(instance.id);
+        }
       }
-      await setActiveId(id);
+      await _settings.put(_migratedKey, true);
     }
-    await _settings.put(_migratedKey, true);
+    // Older versions kept a second secure key even after instance deletion.
+    // Mark cleanup complete only after both storage operations succeeded.
+    const cleared = 'legacyCredentialsCleared';
+    if (_settings.get(cleared) != true || keys.any(_settings.containsKey)) {
+      await _secure.delete(key: 'password');
+      await _settings.deleteAll(keys);
+      await _settings.put(cleared, true);
+    }
   }
 }

@@ -7,8 +7,8 @@ import 'package:adguard_home_client/pages/clients.dart';
 import 'package:adguard_home_client/pages/dns_tools.dart';
 import 'package:adguard_home_client/pages/privacy_settings.dart';
 import 'package:adguard_home_client/utils/theme.dart';
-import 'package:dynamic_system_colors/dynamic_system_colors.dart';
-import 'package:flutter/material.dart';
+import 'package:dynamic_color/dynamic_color.dart';
+import 'package:material_ui/material_ui.dart';
 
 class AdGuardHomeClientApp extends StatelessWidget {
   const AdGuardHomeClientApp({super.key, this.useDynamicColors = true});

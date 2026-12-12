@@ -26,6 +26,11 @@ class AdGuardHomeDns {
   }
 
   Future<Map<String, String>> testUpstreams(GetDnsInfoResponse config) async {
+    if (config.upstreamDnsFile?.trim().isNotEmpty == true) {
+      throw UnsupportedError(
+        'Cannot test resolvers loaded from a server file.',
+      );
+    }
     if (_client.isDemo) {
       return {
         for (final upstream in config.upstreamDns ?? const <String>[])

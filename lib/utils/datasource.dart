@@ -7,9 +7,9 @@ import 'package:adguard_home_client/interface/stats.dart';
 import 'package:adguard_home_client/generated_api/export.dart'
     hide BlockedService;
 
-/// Tri-state for toggles. [mixed] is only produced by [UnifiedDataSource]
+/// State for toggles. [mixed] is only produced by [UnifiedDataSource]
 /// when underlying instances disagree. [loading] is the initial state.
-enum ToggleState { loading, on, off, mixed }
+enum ToggleState { loading, on, off, mixed, unavailable }
 
 extension ToggleStateX on ToggleState {
   bool get isOn => this == ToggleState.on;
@@ -28,6 +28,13 @@ ToggleState toggleStateFromBools(Iterable<bool> values) {
   return ToggleState.mixed;
 }
 
+class UnavailableServers implements Exception {
+  const UnavailableServers(this.names);
+  final List<String> names;
+  @override
+  String toString() => 'Unavailable: ${names.join(", ")}';
+}
+
 class ProtectionSummary {
   const ProtectionSummary({required this.state, this.remaining});
 
@@ -43,10 +50,8 @@ abstract class DataSource {
   List<AdGuardHome> get clients;
 
   /// Display names available for query-log source filtering in unified mode.
-  List<String> get sourceNames;
-
-  /// Drop any cached stats so the next [snapshot] performs a fresh fetch.
-  void invalidateStats();
+  Map<String, String> get sources;
+  SingleDataSource rulesFor(QueryLogEntry entry);
 
   Future<StatsSnapshot> snapshot();
   Future<QueryLogBatch> queryLog({
@@ -131,10 +136,10 @@ class SingleDataSource implements DataSource {
   List<AdGuardHome> get clients => [client];
 
   @override
-  List<String> get sourceNames => const [];
+  Map<String, String> get sources => const {};
 
   @override
-  void invalidateStats() => client.stats.refresh();
+  SingleDataSource rulesFor(QueryLogEntry entry) => this;
 
   @override
   Future<StatsSnapshot> snapshot() => client.stats.snapshot();
@@ -213,7 +218,7 @@ class SingleDataSource implements DataSource {
 
   @override
   Future<void> addUserRule(String rule) async {
-    final rules = await getUserRules();
+    final rules = List.of(await getUserRules());
     if (!rules.contains(rule)) {
       rules.add(rule);
       await client.filtering.setUserRules(rules);
@@ -222,7 +227,7 @@ class SingleDataSource implements DataSource {
 
   @override
   Future<void> removeUserRule(String rule) async {
-    final rules = await getUserRules();
+    final rules = List.of(await getUserRules());
     if (rules.contains(rule)) {
       rules.remove(rule);
       await client.filtering.setUserRules(rules);
@@ -340,27 +345,87 @@ class UnifiedDataSource implements DataSource {
   /// Per-instance display names, parallel to [clients]. Used to tag query log entries.
   final List<String> names;
 
-  UnifiedDataSource(this.clients, this.names)
-    : assert(clients.length == names.length);
+  final List<String> ids;
+
+  UnifiedDataSource(
+    this.clients,
+    List<String> labels, {
+    List<String>? instanceIds,
+  }) : names = [
+         for (var i = 0; i < labels.length; i++)
+           labels.where((label) => label == labels[i]).length == 1
+               ? labels[i]
+               : '${labels[i]} (${i + 1})',
+       ],
+       ids =
+           instanceIds ??
+           [for (var i = 0; i < clients.length; i++) 'server-$i'] {
+    if (clients.length != names.length ||
+        clients.length != ids.length ||
+        ids.toSet().length != ids.length) {
+      throw ArgumentError('Every server needs a unique ID and a label.');
+    }
+  }
 
   @override
   bool get isUnified => true;
 
   @override
-  List<String> get sourceNames => List.unmodifiable(names);
+  Map<String, String> get sources => Map.fromIterables(ids, names);
 
   @override
-  void invalidateStats() {
-    for (final c in clients) {
-      c.stats.refresh();
+  SingleDataSource rulesFor(QueryLogEntry entry) {
+    final i = ids.indexOf(entry.sourceId ?? '');
+    if (i < 0) throw StateError('Unknown query source');
+    return SingleDataSource(clients[i]);
+  }
+
+  Future<({Map<int, T> values, List<String> unavailable})> _read<T>(
+    Iterable<int> indexes,
+    Future<T> Function(int) fetch,
+  ) async {
+    final values = <int, T>{};
+    final unavailable = <String>[];
+    await Future.wait(
+      indexes.map((i) async {
+        try {
+          values[i] = await fetch(i);
+        } catch (_) {
+          unavailable.add(names[i]);
+        }
+      }),
+    );
+    if (values.isEmpty && unavailable.isNotEmpty) {
+      throw UnavailableServers(unavailable);
     }
+    return (values: values, unavailable: unavailable);
   }
 
   @override
   Future<StatsSnapshot> snapshot() async {
     if (clients.isEmpty) return _emptySnapshot;
-    final snapshots = await Future.wait(clients.map((c) => c.stats.snapshot()));
-    return _mergeSnapshots(snapshots);
+    final configs = await _read(
+      clients.asMap().keys,
+      (i) => clients[i].stats.config(),
+    );
+    const hour = Duration.millisecondsPerHour;
+    final recent =
+        configs.values.values.map((c) => c.interval.toInt()).reduce(min) ~/
+        hour *
+        hour;
+    if (recent <= 0) throw StateError('Invalid statistics interval');
+    final results = await _read(
+      configs.values.keys,
+      (i) => clients[i].stats.snapshot(recent: recent),
+    );
+    final snapshots = results.values.values.toList();
+    if (snapshots.any((s) => s.bucket != snapshots.first.bucket)) {
+      throw StateError('Incompatible statistics time units');
+    }
+    return _mergeSnapshots(snapshots, [
+      ...configs.unavailable,
+      ...results.unavailable,
+    ]);
   }
 
   @override
@@ -371,51 +436,58 @@ class UnifiedDataSource implements DataSource {
     QueryLogCursor? cursor,
     String? source,
   }) async {
-    if (clients.isEmpty) return const QueryLogBatch(entries: []);
+    final previous = cursor?.bySource ?? const <String, String?>{};
+    // Only the ID is used by the UI. Accept a unique display name for
+    // callers of the legacy, name-based filter.
+    final selected = source == null || ids.contains(source)
+        ? source
+        : names.where((name) => name == source).length == 1
+        ? ids[names.indexOf(source)]
+        : null;
+    if (source != null && selected == null) {
+      throw ArgumentError('Unknown query source');
+    }
     final indexes = [
       for (int i = 0; i < clients.length; i++)
-        if (source == null || names[i] == source) i,
+        if ((selected == null || ids[i] == selected) &&
+            (!previous.containsKey(ids[i]) || previous[ids[i]] != null))
+          i,
     ];
-    final batches = await Future.wait([
+    final result = await _read(
+      indexes,
+      (i) => clients[i].queryLog.recent(
+        limit: limit,
+        search: search,
+        reasonFilter: reasonFilter,
+        olderThan: previous[ids[i]],
+      ),
+    );
+    final merged = [
       for (final i in indexes)
-        clients[i].queryLog
-            .recent(
-              limit: limit,
-              search: search,
-              reasonFilter: reasonFilter,
-              olderThan: cursor?.bySource['$i'],
-            )
-            .then((batch) {
-              for (final e in batch.entries) {
-                e.source = names[i];
-              }
-              return (index: i, batch: batch);
-            }),
-    ]);
-    final merged = <QueryLogEntry>[
-      for (final item in batches) ...item.batch.entries,
-    ];
-    merged.sort((a, b) => b.time.compareTo(a.time));
-    if (merged.length > limit) {
-      merged.removeRange(limit, merged.length);
-    }
-    final nextBySource = <String, String?>{};
-    for (final item in batches) {
-      if (item.batch.nextCursor == null) continue;
-      final included = item.batch.entries.where(merged.contains).toList();
-      if (included.isNotEmpty) {
-        included.sort((a, b) => a.time.compareTo(b.time));
-        nextBySource['${item.index}'] = included.first.time
-            .toUtc()
-            .toIso8601String();
-      } else {
-        final previous = cursor?.bySource['${item.index}'];
-        if (previous != null) nextBySource['${item.index}'] = previous;
+        for (final entry
+            in result.values[i]?.entries ?? const <QueryLogEntry>[])
+          entry.fromSource(ids[i], names[i]),
+    ]..sort((a, b) => compareQueryTimes(b.timestamp, a.timestamp));
+    if (merged.length > limit) merged.removeRange(limit, merged.length);
+    final next = {...previous};
+    for (final item in result.values.entries) {
+      final id = ids[item.key];
+      final batch = item.value;
+      final consumed = merged.where((entry) => entry.sourceId == id);
+      if (consumed.length == batch.entries.length) {
+        next[id] = batch.nextCursor?.bySource[''];
+      } else if (consumed.isNotEmpty) {
+        next[id] = consumed.last.timestamp;
       }
+      // A completely clipped page keeps its prior cursor (including absent).
     }
+    final hasMore = indexes.any(
+      (i) => !next.containsKey(ids[i]) || next[ids[i]] != null,
+    );
     return QueryLogBatch(
       entries: merged,
-      nextCursor: nextBySource.isEmpty ? null : QueryLogCursor(nextBySource),
+      nextCursor: hasMore ? QueryLogCursor(next) : null,
+      unavailable: result.unavailable,
     );
   }
 
@@ -429,12 +501,25 @@ class UnifiedDataSource implements DataSource {
     Future<bool> Function(AdGuardHome) read,
   ) async {
     if (clients.isEmpty) return ToggleState.off;
-    final values = await Future.wait(clients.map(read));
-    return toggleStateFromBools(values);
+    final result = await _read(clients.asMap().keys, (i) => read(clients[i]));
+    if (result.unavailable.isNotEmpty) {
+      throw UnavailableServers(result.unavailable);
+    }
+    return toggleStateFromBools(result.values.values);
   }
 
   Future<void> _fanOut(Future<void> Function(AdGuardHome) write) async {
-    await Future.wait(clients.map(write));
+    final failed = <String>[];
+    await Future.wait(
+      clients.asMap().entries.map((item) async {
+        try {
+          await write(item.value);
+        } catch (_) {
+          failed.add(names[item.key]);
+        }
+      }),
+    );
+    if (failed.isNotEmpty) throw UnavailableServers(failed);
   }
 
   @override
@@ -446,13 +531,20 @@ class UnifiedDataSource implements DataSource {
     if (clients.isEmpty) {
       return const ProtectionSummary(state: ToggleState.off);
     }
-    final infos = await Future.wait(clients.map((c) => c.protectionInfo()));
+    final result = await _read(
+      clients.asMap().keys,
+      (i) => clients[i].protectionInfo(),
+    );
+    if (result.unavailable.isNotEmpty) {
+      throw UnavailableServers(result.unavailable);
+    }
+    final infos = result.values.values;
     final state = toggleStateFromBools(infos.map((info) => info.enabled));
     final durations = infos
         .map((info) => info.remaining)
         .whereType<Duration>()
         .toList();
-    final remaining = state.isOff && durations.length == infos.length
+    final remaining = durations.isNotEmpty
         ? durations.reduce((a, b) => a < b ? a : b)
         : null;
     return ProtectionSummary(state: state, remaining: remaining);
@@ -488,163 +580,74 @@ class UnifiedDataSource implements DataSource {
       _fanOut((c) => c.safeSearch.setEnabled(value));
 
   @override
-  Future<List<String>> getUserRules() async {
-    if (clients.isEmpty) return const [];
-    return clients.first.filtering.getUserRules();
-  }
+  Future<List<String>> getUserRules() async => _configurationUnsupported();
+  @override
+  Future<void> setUserRules(List<String> rules) async =>
+      _configurationUnsupported();
+  @override
+  Future<void> addUserRule(String rule) async => _configurationUnsupported();
+  @override
+  Future<void> removeUserRule(String rule) async => _configurationUnsupported();
 
   @override
-  Future<void> setUserRules(List<String> rules) =>
-      _fanOut((c) => c.filtering.setUserRules(rules));
-
+  Future<List<BlockedService>> getAvailableBlockedServices() async =>
+      _configurationUnsupported();
   @override
-  Future<void> addUserRule(String rule) async {
-    await _fanOut((c) async {
-      final rules = await c.filtering.getUserRules();
-      if (!rules.contains(rule)) {
-        rules.add(rule);
-        await c.filtering.setUserRules(rules);
-      }
-    });
-  }
-
+  Future<List<String>> getBlockedServices() async =>
+      _configurationUnsupported();
   @override
-  Future<void> removeUserRule(String rule) async {
-    await _fanOut((c) async {
-      final rules = await c.filtering.getUserRules();
-      if (rules.contains(rule)) {
-        rules.remove(rule);
-        await c.filtering.setUserRules(rules);
-      }
-    });
-  }
-
+  Future<void> updateBlockedServices(List<String> serviceIds) async =>
+      _configurationUnsupported();
   @override
-  Future<List<BlockedService>> getAvailableBlockedServices() async {
-    if (clients.isEmpty) return const [];
-    return clients.first.blockedServices.getAvailableServices();
-  }
-
+  Future<BlockedServicesSchedule> getBlockedServicesSchedule() async =>
+      _configurationUnsupported();
   @override
-  Future<List<String>> getBlockedServices() async {
-    if (clients.isEmpty) return const [];
-    return clients.first.blockedServices.getBlockedServices();
-  }
+  Future<void> updateBlockedServicesSchedule(Schedule schedule) async =>
+      _configurationUnsupported();
 
+  // --- DNS Rewrites ---
   @override
-  Future<void> updateBlockedServices(List<String> serviceIds) async {
-    await _fanOut((c) => c.blockedServices.updateBlockedServices(serviceIds));
-  }
-
+  Future<List<RewriteEntry>> getRewrites() async => _configurationUnsupported();
   @override
-  Future<BlockedServicesSchedule> getBlockedServicesSchedule() async {
-    if (clients.isEmpty) return const BlockedServicesSchedule(ids: []);
-    return clients.first.blockedServices.getSchedule();
-  }
-
+  Future<void> addRewrite(String domain, String answer) async =>
+      _configurationUnsupported();
   @override
-  Future<void> updateBlockedServicesSchedule(Schedule schedule) =>
-      _fanOut((c) => c.blockedServices.updateSchedule(schedule));
-
+  Future<void> deleteRewrite(String domain, String answer) async =>
+      _configurationUnsupported();
   @override
-  Future<List<RewriteEntry>> getRewrites() async {
-    if (clients.isEmpty) return const [];
-    final lists = await Future.wait(
-      clients.map((c) => c.rewrite.getRewrites()),
-    );
-    final merged = <RewriteEntry>[];
-    final seen = <String>{};
-    for (final list in lists) {
-      for (final item in list) {
-        final key = '${item.domain}_${item.answer}';
-        if (!seen.contains(key)) {
-          seen.add(key);
-          merged.add(item);
-        }
-      }
-    }
-    return merged;
-  }
+  Future<void> updateRewrite(RewriteEntry target, RewriteEntry update) async =>
+      _configurationUnsupported();
 
+  // --- Filters & Blocklists ---
   @override
-  Future<void> addRewrite(String domain, String answer) =>
-      _fanOut((c) => c.rewrite.addRewrite(domain, answer));
-
+  Future<FilterStatus> getFilteringStatus() async =>
+      _configurationUnsupported();
   @override
-  Future<void> deleteRewrite(String domain, String answer) =>
-      _fanOut((c) => c.rewrite.deleteRewrite(domain, answer));
-
+  Future<void> addFilter(String name, String url, bool whitelist) async =>
+      _configurationUnsupported();
   @override
-  Future<void> updateRewrite(RewriteEntry target, RewriteEntry update) =>
-      _fanOut((c) => c.rewrite.updateRewrite(target, update));
-
-  @override
-  Future<FilterStatus> getFilteringStatus() async {
-    if (clients.isEmpty) return const FilterStatus(enabled: false);
-    return clients.first.filtering.getStatus();
-  }
-
-  @override
-  Future<void> addFilter(String name, String url, bool whitelist) =>
-      _fanOut((c) => c.filtering.addFilter(name, url, whitelist));
-
-  @override
-  Future<void> removeFilter(String url, bool whitelist) =>
-      _fanOut((c) => c.filtering.removeFilter(url, whitelist));
-
+  Future<void> removeFilter(String url, bool whitelist) async =>
+      _configurationUnsupported();
   @override
   Future<void> toggleFilter(
     String url,
     String name,
     bool enabled,
     bool whitelist,
-  ) => _fanOut((c) => c.filtering.toggleFilter(url, name, enabled, whitelist));
-
+  ) async => _configurationUnsupported();
   @override
-  Future<void> refreshFilters() => _fanOut((c) => c.filtering.refreshFilters());
+  Future<void> refreshFilters() async => _configurationUnsupported();
 
+  // --- Clients Management ---
   @override
-  Future<Clients> getClients() async {
-    if (clients.isEmpty) {
-      return const Clients(clients: [], autoClients: [], supportedTags: []);
-    }
-    final results = await Future.wait(
-      clients.map((c) => c.clientsHandler.getClients()),
-    );
-    final allConfigured = <Client>[];
-    final seenNames = <String>{};
-    for (final res in results) {
-      final clientsList = res.clients;
-      if (clientsList != null) {
-        for (final c in clientsList) {
-          final cname = c.name;
-          if (cname != null && !seenNames.contains(cname)) {
-            seenNames.add(cname);
-            allConfigured.add(c);
-          }
-        }
-      }
-    }
-    return Clients(
-      clients: allConfigured,
-      autoClients: results.first.autoClients,
-      supportedTags: results.first.supportedTags,
-    );
-  }
-
+  Future<Clients> getClients() async => _configurationUnsupported();
   @override
-  Future<void> addClient(Client newClient) =>
-      _fanOut((c) => c.clientsHandler.addClient(newClient));
-
+  Future<void> addClient(Client newClient) async => _configurationUnsupported();
   @override
-  Future<void> updateClient(String originalName, Client updatedClient) =>
-      _fanOut(
-        (c) => c.clientsHandler.updateClient(originalName, updatedClient),
-      );
-
+  Future<void> updateClient(String originalName, Client updatedClient) async =>
+      _configurationUnsupported();
   @override
-  Future<void> deleteClient(String name) =>
-      _fanOut((c) => c.clientsHandler.deleteClient(name));
+  Future<void> deleteClient(String name) async => _configurationUnsupported();
 
   Never _configurationUnsupported() => throw UnsupportedError(
     'Select a single instance to edit server configuration.',
@@ -683,7 +686,10 @@ class UnifiedDataSource implements DataSource {
   Future<void> clearDnsCache() async => _configurationUnsupported();
 }
 
-StatsSnapshot _mergeSnapshots(List<StatsSnapshot> snaps) {
+StatsSnapshot _mergeSnapshots(
+  List<StatsSnapshot> snaps,
+  List<String> unavailable,
+) {
   if (snaps.isEmpty) return _emptySnapshot;
 
   int sumInt(int Function(StatsSnapshot) f) =>
@@ -754,16 +760,19 @@ StatsSnapshot _mergeSnapshots(List<StatsSnapshot> snaps) {
     replacedParental: sumInt((s) => s.replacedParental),
     replacedSafesearch: sumInt((s) => s.replacedSafesearch),
     avgProcessingTime: weightedAvg,
-    period: snaps.map((s) => s.period).fold<int>(0, max),
+    lookback: snaps.first.lookback,
+    bucket: snaps.first.bucket,
+    capturedAt: snaps.first.capturedAt,
+    unavailable: unavailable,
     topQueriedDomains: mergeMap((s) => s.topQueriedDomains),
     topBlockedDomains: mergeMap((s) => s.topBlockedDomains),
     topClients: mergeMap((s) => s.topClients),
     topUpstreamsResponses: mergeMap((s) => s.topUpstreamsResponses),
     topUpstreamsAvgTime: mergeUpstreamLatency(),
-    dnsQueriesPerDay: zipSum((s) => s.dnsQueriesPerDay),
-    blockedFilteringPerDay: zipSum((s) => s.blockedFilteringPerDay),
-    replacedSafebrowsingPerDay: zipSum((s) => s.replacedSafebrowsingPerDay),
-    replacedParentalPerDay: zipSum((s) => s.replacedParentalPerDay),
+    dnsQueriesSeries: zipSum((s) => s.dnsQueriesSeries),
+    blockedFilteringSeries: zipSum((s) => s.blockedFilteringSeries),
+    replacedSafebrowsingSeries: zipSum((s) => s.replacedSafebrowsingSeries),
+    replacedParentalSeries: zipSum((s) => s.replacedParentalSeries),
   );
 }
 
@@ -775,14 +784,16 @@ final StatsSnapshot _emptySnapshot = StatsSnapshot(
   replacedParental: 0,
   replacedSafesearch: 0,
   avgProcessingTime: 0,
-  period: 0,
+  lookback: Duration.zero,
+  bucket: const Duration(days: 1),
+  capturedAt: DateTime.fromMillisecondsSinceEpoch(0),
   topQueriedDomains: const {},
   topBlockedDomains: const {},
   topClients: const {},
   topUpstreamsResponses: const {},
   topUpstreamsAvgTime: const {},
-  dnsQueriesPerDay: const [],
-  blockedFilteringPerDay: const [],
-  replacedSafebrowsingPerDay: const [],
-  replacedParentalPerDay: const [],
+  dnsQueriesSeries: const [],
+  blockedFilteringSeries: const [],
+  replacedSafebrowsingSeries: const [],
+  replacedParentalSeries: const [],
 );

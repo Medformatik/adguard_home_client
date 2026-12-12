@@ -9,7 +9,7 @@ class AdGuardHomeRewrite {
   /// Fetch DNS Rewrites list
   Future<List<RewriteEntry>> getRewrites() async {
     if (_client.isDemo) {
-      return _demoRewrites;
+      return List.of(_demoRewrites);
     }
     return _client.restClient.rewrite.rewriteList();
   }
@@ -54,7 +54,7 @@ class AdGuardHomeRewrite {
     );
   }
 
-  static final List<RewriteEntry> _demoRewrites = [
+  late final List<RewriteEntry> _demoRewrites = [
     const RewriteEntry(
       domain: 'router.lan',
       answer: '192.168.1.1',

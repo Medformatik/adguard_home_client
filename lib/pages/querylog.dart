@@ -1,8 +1,8 @@
 import 'package:adguard_home_client/interface/querylog.dart';
 import 'package:adguard_home_client/main.dart';
 import 'package:adguard_home_client/utils/messages.dart';
-import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 class QueryLogPage extends StatefulWidget {
   const QueryLogPage({super.key});
@@ -13,6 +13,10 @@ class QueryLogPage extends StatefulWidget {
 
 class _QueryLogPageState extends State<QueryLogPage> {
   final List<QueryLogEntry> _entries = [];
+  late final _source = dataSource!;
+  int _generation = 0;
+  bool _manualMore = false;
+  List<String> _unavailable = const [];
   String _search = '';
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
@@ -44,6 +48,7 @@ class _QueryLogPageState extends State<QueryLogPage> {
   void _handleScroll() {
     if (_scrollController.position.extentAfter < 320 &&
         _hasMore &&
+        !_manualMore &&
         !_loading &&
         !_loadingMore) {
       _load(more: true);
@@ -52,49 +57,64 @@ class _QueryLogPageState extends State<QueryLogPage> {
 
   Future<void> _load({bool more = false}) async {
     if (more) {
-      if (!_hasMore || _loadingMore) return;
+      if (_loading || !_hasMore || _loadingMore) return;
       setState(() => _loadingMore = true);
     } else {
+      _generation++;
       setState(() {
         _loading = true;
+        _loadingMore = false;
+        _manualMore = false;
+        _unavailable = const [];
         _error = null;
         _cursor = null;
         _hasMore = true;
       });
+      if (_scrollController.hasClients && _scrollController.offset != 0) {
+        _scrollController.jumpTo(0);
+      }
     }
+    final generation = _generation;
     try {
-      final batch = await dataSource!.queryLog(
+      final batch = await _source.queryLog(
         limit: 100,
         search: _search,
         reasonFilter: _reasonFilter,
         cursor: more ? _cursor : null,
         source: _sourceFilter,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         if (!more) _entries.clear();
-        final existing = {
-          for (final entry in _entries)
-            '${entry.source}\u0000${entry.time.toIso8601String()}\u0000${entry.client}\u0000${entry.question}',
-        };
+        Object key(QueryLogEntry entry) => (
+          entry.sourceId,
+          entry.timestamp,
+          entry.client,
+          entry.question,
+          entry.questionType,
+        );
+        final existing = _entries.map(key).toSet();
         for (final entry in batch.entries) {
-          final key =
-              '${entry.source}\u0000${entry.time.toIso8601String()}\u0000${entry.client}\u0000${entry.question}';
-          if (existing.add(key)) _entries.add(entry);
+          if (existing.add(key(entry))) _entries.add(entry);
         }
+        if (more) {
+          _entries.sort((a, b) => compareQueryTimes(b.timestamp, a.timestamp));
+        }
+        _unavailable = batch.unavailable;
         _cursor = batch.nextCursor;
-        _hasMore = batch.nextCursor != null && batch.entries.isNotEmpty;
+        _hasMore = _cursor != null;
+        _manualMore = batch.entries.isEmpty || _unavailable.isNotEmpty;
         _loading = false;
         _loadingMore = false;
         _error = null;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _loading = false;
         _loadingMore = false;
         if (more) {
-          _hasMore = false;
+          _manualMore = true;
         } else {
           _error = error;
         }
@@ -128,7 +148,11 @@ class _QueryLogPageState extends State<QueryLogPage> {
   }
 
   void _showDetails(BuildContext context, QueryLogEntry entry) {
+    final target = _source.rulesFor(entry);
+    late final rulesFuture = target.getUserRules();
     showModalBottomSheet<void>(
+      isScrollControlled: true,
+      useSafeArea: true,
       context: context,
       showDragHandle: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -142,7 +166,7 @@ class _QueryLogPageState extends State<QueryLogPage> {
         final color = blocked ? scheme.error : scheme.primary;
 
         return SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -164,11 +188,7 @@ class _QueryLogPageState extends State<QueryLogPage> {
                 const Divider(height: 32),
                 if (entry.source != null) _row('Instance', entry.source!),
                 _row('Client', entry.client),
-                _row(
-                  'Status',
-                  entry.blocked ? 'Blocked' : 'Allowed',
-                  valueColor: color,
-                ),
+                _row('Status', entry.status, valueColor: color),
                 _row('Reason', _humanReason(entry.reason)),
                 _row('Elapsed', '${entry.elapsedMs} ms'),
                 if (entry.rule != null && entry.rule!.isNotEmpty)
@@ -176,139 +196,141 @@ class _QueryLogPageState extends State<QueryLogPage> {
                 if (entry.answers.isNotEmpty)
                   _row('Answer', entry.answers.join(', ')),
                 const Divider(height: 24),
-                FutureBuilder<List<String>>(
-                  future: dataSource!.getUserRules(),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState != ConnectionState.done) {
-                      return const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(12.0),
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      );
-                    }
-                    if (snapshot.hasError) {
-                      return Padding(
-                        padding: const EdgeInsets.all(8.0),
-                        child: Text(
-                          'Failed to load rules: ${snapshot.error}',
-                          style: TextStyle(color: theme.colorScheme.error),
-                        ),
-                      );
-                    }
-                    final rules = snapshot.data ?? [];
-                    final domain = entry.question;
-                    final blockRule = '||$domain^';
-                    final whitelistRule = '@@||$domain^';
+                if (entry.ruleDomain.isNotEmpty)
+                  FutureBuilder<List<String>>(
+                    future: rulesFuture,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(12.0),
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        );
+                      }
+                      if (snapshot.hasError) {
+                        return Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: Text(
+                            'Failed to load rules: ${snapshot.error}',
+                            style: TextStyle(color: theme.colorScheme.error),
+                          ),
+                        );
+                      }
+                      final rules = snapshot.data ?? [];
+                      final domain = entry.ruleDomain;
+                      final blockRule = '||$domain^';
+                      final whitelistRule = '@@||$domain^';
 
-                    final isBlocked = rules.contains(blockRule);
-                    final isWhitelisted = rules.contains(whitelistRule);
-                    var loadingAction = false;
+                      final isBlocked = rules.contains(blockRule);
+                      final isWhitelisted = rules.contains(whitelistRule);
+                      var loadingAction = false;
 
-                    return StatefulBuilder(
-                      builder: (context, setSheetState) {
-                        Future<void> handleAction(
-                          Future<void> Function() action,
-                          String successMsg,
-                        ) async {
-                          setSheetState(() => loadingAction = true);
-                          try {
-                            await action();
-                            if (mounted && context.mounted) {
-                              Navigator.pop(
-                                context,
-                              ); // Close details bottom sheet
-                              showMessage(this.context, successMsg);
-                            }
-                          } catch (e) {
-                            if (mounted && context.mounted) {
-                              setSheetState(() => loadingAction = false);
-                              showMessage(
-                                this.context,
-                                'Failed: $e',
-                                error: true,
-                              );
+                      return StatefulBuilder(
+                        builder: (context, setSheetState) {
+                          Future<void> handleAction(
+                            Future<void> Function() action,
+                            String successMsg,
+                          ) async {
+                            if (loadingAction) return;
+                            setSheetState(() => loadingAction = true);
+                            try {
+                              await action();
+                              if (mounted && context.mounted) {
+                                Navigator.pop(
+                                  context,
+                                ); // Close details bottom sheet
+                                showMessage(this.context, successMsg);
+                              }
+                            } catch (e) {
+                              if (mounted && context.mounted) {
+                                setSheetState(() => loadingAction = false);
+                                showMessage(
+                                  this.context,
+                                  'Failed: $e',
+                                  error: true,
+                                );
+                              }
                             }
                           }
-                        }
 
-                        if (loadingAction) {
-                          return const Center(
-                            child: Padding(
-                              padding: EdgeInsets.all(12.0),
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          );
-                        }
-
-                        return Row(
-                          children: [
-                            if (isBlocked)
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () => handleAction(
-                                    () => dataSource!.removeUserRule(blockRule),
-                                    'Removed block rule for $domain',
-                                  ),
-                                  icon: const Icon(
-                                    Icons.check_circle_outline,
-                                    size: 16,
-                                  ),
-                                  label: const Text('Unblock Domain'),
+                          if (loadingAction) {
+                            return const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(12.0),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
                                 ),
-                              )
-                            else if (isWhitelisted)
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () => handleAction(
-                                    () => dataSource!.removeUserRule(
-                                      whitelistRule,
+                              ),
+                            );
+                          }
+
+                          return Row(
+                            children: [
+                              if (isBlocked)
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => handleAction(
+                                      () => target.removeUserRule(blockRule),
+                                      'Removed block rule for $domain',
                                     ),
-                                    'Removed whitelist rule for $domain',
+                                    icon: const Icon(
+                                      Icons.check_circle_outline,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Unblock Domain'),
                                   ),
-                                  icon: const Icon(
-                                    Icons.check_circle_outline,
-                                    size: 16,
+                                )
+                              else if (isWhitelisted)
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => handleAction(
+                                      () =>
+                                          target.removeUserRule(whitelistRule),
+                                      'Removed whitelist rule for $domain',
+                                    ),
+                                    icon: const Icon(
+                                      Icons.check_circle_outline,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Remove Whitelist'),
                                   ),
-                                  label: const Text('Remove Whitelist'),
+                                )
+                              else ...[
+                                Expanded(
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: () => handleAction(
+                                      () => target.addUserRule(blockRule),
+                                      'Blocked $domain',
+                                    ),
+                                    icon: const Icon(Icons.block, size: 16),
+                                    label: const Text('Block'),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor:
+                                          theme.colorScheme.errorContainer,
+                                      foregroundColor:
+                                          theme.colorScheme.onErrorContainer,
+                                    ),
+                                  ),
                                 ),
-                              )
-                            else ...[
-                              Expanded(
-                                child: FilledButton.tonalIcon(
-                                  onPressed: () => handleAction(
-                                    () => dataSource!.addUserRule(blockRule),
-                                    'Blocked $domain',
-                                  ),
-                                  icon: const Icon(Icons.block, size: 16),
-                                  label: const Text('Block'),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor:
-                                        theme.colorScheme.errorContainer,
-                                    foregroundColor:
-                                        theme.colorScheme.onErrorContainer,
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: () => handleAction(
+                                      () => target.addUserRule(whitelistRule),
+                                      'Whitelisted $domain',
+                                    ),
+                                    icon: const Icon(Icons.security, size: 16),
+                                    label: const Text('Whitelist'),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: FilledButton.tonalIcon(
-                                  onPressed: () => handleAction(
-                                    () =>
-                                        dataSource!.addUserRule(whitelistRule),
-                                    'Whitelisted $domain',
-                                  ),
-                                  icon: const Icon(Icons.security, size: 16),
-                                  label: const Text('Whitelist'),
-                                ),
-                              ),
+                              ],
                             ],
-                          ],
-                        );
-                      },
-                    );
-                  },
-                ),
+                          );
+                        },
+                      );
+                    },
+                  ),
               ],
             ),
           ),
@@ -329,9 +351,8 @@ class _QueryLogPageState extends State<QueryLogPage> {
               label,
               style: TextStyle(
                 fontWeight: FontWeight.w600,
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: 0.65),
+                color: Theme.of(context).colorScheme.onSurface
+                    .withValues(alpha: 0.65),
               ),
             ),
           ),
@@ -349,41 +370,13 @@ class _QueryLogPageState extends State<QueryLogPage> {
     );
   }
 
-  String _humanReason(String reason) {
-    switch (reason) {
-      case 'NotFilteredNotFound':
-      case 'NotFilteredAllowList':
-      case 'NotFilteredWhiteList':
-        return 'Allowed';
-      case 'FilteredBlackList':
-        return 'Blocked';
-      case 'FilteredSafeBrowsing':
-        return 'Safe Browsing';
-      case 'FilteredParental':
-        return 'Parental';
-      case 'FilteredInvalid':
-        return 'Invalid';
-      case 'FilteredSafeSearch':
-        return 'Safe Search';
-      case 'FilteredBlockedService':
-        return 'Service';
-      case 'Rewrite':
-      case 'RewriteAutoHosts':
-      case 'RewriteEtcHosts':
-      case 'RewriteRule':
-        return 'Rewrite';
-      default:
-        return reason.isEmpty ? 'Unknown' : reason;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Query Log'),
         actions: [
-          if (dataSource!.sourceNames.isNotEmpty)
+          if (_source.sources.isNotEmpty)
             PopupMenuButton<String>(
               tooltip: 'Filter by instance',
               icon: const Icon(Icons.dns_outlined),
@@ -395,11 +388,11 @@ class _QueryLogPageState extends State<QueryLogPage> {
                   checked: _sourceFilter == null,
                   child: const Text('All instances'),
                 ),
-                for (final source in dataSource!.sourceNames)
+                for (final source in _source.sources.entries)
                   CheckedPopupMenuItem(
-                    value: source,
-                    checked: _sourceFilter == source,
-                    child: Text(source),
+                    value: source.key,
+                    checked: _sourceFilter == source.key,
+                    child: Text(source.value),
                   ),
               ],
             ),
@@ -489,7 +482,7 @@ class _QueryLogPageState extends State<QueryLogPage> {
                   ),
                 ],
               )
-            : _entries.isEmpty
+            : _entries.isEmpty && !_hasMore
             ? ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: const [
@@ -504,12 +497,34 @@ class _QueryLogPageState extends State<QueryLogPage> {
                   horizontal: 16.0,
                   vertical: 8.0,
                 ),
-                itemCount: _entries.length + (_hasMore ? 1 : 0),
-                itemBuilder: (context, i) {
+                itemCount:
+                    _entries.length +
+                    (_hasMore ? 1 : 0) +
+                    (_unavailable.isEmpty ? 0 : 1),
+                itemBuilder: (context, index) {
+                  if (index == 0 && _unavailable.isNotEmpty) {
+                    return ListTile(
+                      title: Text(
+                        'Partial results. Unavailable: ${_unavailable.join(", ")}',
+                      ),
+                      trailing: TextButton(
+                        onPressed: _refresh,
+                        child: const Text('Retry'),
+                      ),
+                    );
+                  }
+                  final i = index - (_unavailable.isEmpty ? 0 : 1);
                   if (i == _entries.length) {
-                    return const Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Center(child: CircularProgressIndicator()),
+                    return Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Center(
+                        child: _loadingMore
+                            ? const CircularProgressIndicator()
+                            : TextButton(
+                                onPressed: () => _load(more: true),
+                                child: const Text('Load older queries'),
+                              ),
+                      ),
                     );
                   }
                   final entry = _entries[i];
@@ -549,34 +564,6 @@ class _QueryLogTile extends StatelessWidget {
     required this.dateFormat,
   });
 
-  String _humanReason(String reason) {
-    switch (reason) {
-      case 'NotFilteredNotFound':
-      case 'NotFilteredAllowList':
-      case 'NotFilteredWhiteList':
-        return 'Allowed';
-      case 'FilteredBlackList':
-        return 'Blocked';
-      case 'FilteredSafeBrowsing':
-        return 'Safe Browsing';
-      case 'FilteredParental':
-        return 'Parental';
-      case 'FilteredInvalid':
-        return 'Invalid';
-      case 'FilteredSafeSearch':
-        return 'Safe Search';
-      case 'FilteredBlockedService':
-        return 'Service';
-      case 'Rewrite':
-      case 'RewriteAutoHosts':
-      case 'RewriteEtcHosts':
-      case 'RewriteRule':
-        return 'Rewrite';
-      default:
-        return reason.isEmpty ? 'Unknown' : reason;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -589,8 +576,7 @@ class _QueryLogTile extends StatelessWidget {
     if (blocked) {
       badgeBg = scheme.errorContainer;
       badgeText = scheme.onErrorContainer;
-    } else if (entry.reason == 'Rewrite' ||
-        entry.reason == 'RewriteAutoHosts') {
+    } else if (entry.rewritten) {
       badgeBg = scheme.tertiaryContainer;
       badgeText = scheme.onTertiaryContainer;
     } else {
@@ -610,7 +596,13 @@ class _QueryLogTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
           ),
           child: Icon(
-            blocked ? Icons.block : Icons.check_circle_outline,
+            blocked
+                ? Icons.block
+                : entry.rewritten
+                ? Icons.alt_route
+                : entry.status == 'Allowed'
+                ? Icons.check_circle_outline
+                : Icons.help_outline,
             color: blocked ? scheme.error : scheme.primary,
             size: 20,
           ),
@@ -637,9 +629,8 @@ class _QueryLogTile extends StatelessWidget {
                   entry.questionType,
                   '${entry.elapsedMs} ms',
                 ].join(' • '),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurface.withValues(alpha: 0.6),
-                ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurface.withValues(alpha: 0.6)),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -647,37 +638,71 @@ class _QueryLogTile extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              DateUtils.isSameDay(entry.time, DateTime.now())
-                  ? timeFormat.format(entry.time)
-                  : '${dateFormat.format(entry.time)}\n${timeFormat.format(entry.time)}',
-              textAlign: TextAlign.end,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: badgeBg,
-                borderRadius: BorderRadius.circular(8),
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * .35,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                DateUtils.isSameDay(entry.time, DateTime.now())
+                    ? timeFormat.format(entry.time)
+                    : '${dateFormat.format(entry.time)}\n${timeFormat.format(entry.time)}',
+                textAlign: TextAlign.end,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(fontWeight: FontWeight.w500),
               ),
-              child: Text(
-                badgeLabel,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: badgeText,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 10,
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  badgeLabel,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: badgeText,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 10,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
+  }
+}
+
+String _humanReason(String reason) {
+  switch (reason) {
+    case 'NotFilteredNotFound':
+    case 'NotFilteredAllowList':
+    case 'NotFilteredWhiteList':
+      return 'Allowed';
+    case 'FilteredBlackList':
+      return 'Blocked';
+    case 'FilteredSafeBrowsing':
+      return 'Safe Browsing';
+    case 'FilteredParental':
+      return 'Parental';
+    case 'FilteredInvalid':
+      return 'Invalid';
+    case 'FilteredSafeSearch':
+      return 'Safe Search';
+    case 'FilteredBlockedService':
+      return 'Service';
+    case 'Rewrite':
+    case 'RewriteAutoHosts':
+    case 'RewriteEtcHosts':
+    case 'RewriteRule':
+      return 'Rewrite';
+    default:
+      return reason.isEmpty ? 'Unknown' : reason;
   }
 }

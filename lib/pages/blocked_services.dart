@@ -1,12 +1,12 @@
 import 'dart:convert';
+
 import 'package:adguard_home_client/interface/blocked_services.dart';
-import 'package:adguard_home_client/main.dart';
+import 'package:adguard_home_client/pages/blocked_services_schedule.dart';
 import 'package:adguard_home_client/generated_api/export.dart'
     hide BlockedService;
-import 'package:adguard_home_client/pages/blocked_services_schedule.dart';
-import 'package:adguard_home_client/utils/messages.dart';
-import 'package:flutter/material.dart';
+import 'package:adguard_home_client/utils/managed_list.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
 class BlockedServicesPage extends StatefulWidget {
   const BlockedServicesPage({super.key});
@@ -15,46 +15,35 @@ class BlockedServicesPage extends StatefulWidget {
   State<BlockedServicesPage> createState() => _BlockedServicesPageState();
 }
 
-class _BlockedServicesPageState extends State<BlockedServicesPage> {
+class _BlockedServicesPageState extends State<BlockedServicesPage>
+    with ManagedList<BlockedServicesPage> {
   List<BlockedService>? _allServices;
   List<String>? _blockedIds;
   Schedule? _schedule;
+  final _search = TextEditingController();
   String _searchQuery = '';
-  bool _loading = true;
-  String? _error;
-  final Set<String> _updatingIds = {};
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
-    _load();
+    load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final results = await Future.wait([
-        dataSource!.getAvailableBlockedServices(),
-        dataSource!.getBlockedServicesSchedule(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _allServices = results[0] as List<BlockedService>;
-        final config = results[1] as BlockedServicesSchedule;
-        _blockedIds = config.ids ?? const [];
-        _schedule = config.schedule ?? const Schedule(timeZone: 'Local');
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.toString();
-      });
-    }
+  @override
+  Future<void> readList() async {
+    final results = await Future.wait([
+      source.getAvailableBlockedServices(),
+      source.getBlockedServicesSchedule(),
+    ]);
+    _allServices = results[0] as List<BlockedService>;
+    final config = results[1] as BlockedServicesSchedule;
+    _blockedIds = config.ids ?? const [];
+    _schedule = config.schedule ?? const Schedule(timeZone: 'Local');
   }
 
   Future<void> _editSchedule() async {
@@ -66,50 +55,23 @@ class _BlockedServicesPageState extends State<BlockedServicesPage> {
       ),
     );
     if (updated == null || !mounted) return;
-    try {
-      await dataSource!.updateBlockedServicesSchedule(updated);
-      if (!mounted) return;
-      setState(() => _schedule = updated);
-      showMessage(context, 'Service schedule saved');
-    } catch (error) {
-      if (mounted) {
-        showMessage(context, 'Could not save schedule: $error', error: true);
-      }
-    }
+    await change(
+      'save schedule',
+      () => source.updateBlockedServicesSchedule(updated),
+      success: 'Service schedule saved',
+    );
   }
 
-  Future<void> _toggleService(
-    BlockedService service,
-    bool currentlyBlocked,
-  ) async {
-    if (_blockedIds == null || _updatingIds.contains(service.id)) return;
-    final id = service.id;
-    final previousBlockedList = List<String>.from(_blockedIds!);
-
-    final newBlockedList = List<String>.from(_blockedIds!);
-    if (currentlyBlocked) {
-      newBlockedList.remove(id);
-    } else {
-      newBlockedList.add(id);
-    }
-
-    setState(() {
-      _blockedIds = newBlockedList;
-      _updatingIds.add(id);
-    });
-
-    try {
-      await dataSource!.updateBlockedServices(newBlockedList);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _blockedIds = previousBlockedList;
+  Future<void> _toggleService(BlockedService service, bool currentlyBlocked) =>
+      change('update ${service.name}', () async {
+        final ids = (await source.getBlockedServices()).toSet();
+        if (currentlyBlocked) {
+          ids.remove(service.id);
+        } else {
+          ids.add(service.id);
+        }
+        await source.updateBlockedServices(ids.toList());
       });
-      showMessage(context, 'Failed to update ${service.name}: $e', error: true);
-    } finally {
-      if (mounted) setState(() => _updatingIds.remove(id));
-    }
-  }
 
   String _formatGroupName(String? groupId) {
     if (groupId == null || groupId.isEmpty) return 'General Services';
@@ -176,7 +138,9 @@ class _BlockedServicesPageState extends State<BlockedServicesPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => guard(_page(context));
+
+  Widget _page(BuildContext context) {
     final theme = Theme.of(context);
 
     final filteredServices = _allServices?.where((s) {
@@ -203,7 +167,7 @@ class _BlockedServicesPageState extends State<BlockedServicesPage> {
         actions: [
           IconButton.filledTonal(
             tooltip: 'Allowed periods',
-            onPressed: _schedule == null ? null : _editSchedule,
+            onPressed: !canChange || _schedule == null ? null : _editSchedule,
             icon: const Icon(Icons.calendar_month_outlined),
           ),
           const SizedBox(width: 8),
@@ -213,6 +177,7 @@ class _BlockedServicesPageState extends State<BlockedServicesPage> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: TextField(
+              controller: _search,
               decoration: InputDecoration(
                 isDense: true,
                 hintText: 'Search services',
@@ -222,6 +187,7 @@ class _BlockedServicesPageState extends State<BlockedServicesPage> {
                     : IconButton(
                         icon: const Icon(Icons.clear),
                         onPressed: () {
+                          _search.clear();
                           setState(() {
                             _searchQuery = '';
                           });
@@ -247,9 +213,9 @@ class _BlockedServicesPageState extends State<BlockedServicesPage> {
         ),
       ),
       body: SafeArea(
-        child: _loading
+        child: loading
             ? const Center(child: CircularProgressIndicator())
-            : _error != null
+            : error != null
             ? Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24.0),
@@ -263,12 +229,12 @@ class _BlockedServicesPageState extends State<BlockedServicesPage> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        'Failed to load services: $_error',
+                        'Failed to load services: $error',
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 16),
                       FilledButton.tonal(
-                        onPressed: _load,
+                        onPressed: busy ? null : load,
                         child: const Text('Retry'),
                       ),
                     ],
@@ -305,12 +271,10 @@ class _BlockedServicesPageState extends State<BlockedServicesPage> {
                             children: servicesInGroup.map((service) {
                               final isBlocked =
                                   _blockedIds?.contains(service.id) ?? false;
-                              final isUpdating = _updatingIds.contains(
-                                service.id,
-                              );
-
                               return InkWell(
-                                onTap: () => _toggleService(service, isBlocked),
+                                onTap: !canChange
+                                    ? null
+                                    : () => _toggleService(service, isBlocked),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 16.0,
@@ -371,7 +335,7 @@ class _BlockedServicesPageState extends State<BlockedServicesPage> {
                                       ),
                                       Switch(
                                         value: isBlocked,
-                                        onChanged: isUpdating
+                                        onChanged: !canChange
                                             ? null
                                             : (_) => _toggleService(
                                                 service,
