@@ -1,5 +1,6 @@
 import 'package:adguard_home_client/main.dart';
 import 'package:adguard_home_client/utils/messages.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class CustomRulesPage extends StatefulWidget {
@@ -11,6 +12,8 @@ class CustomRulesPage extends StatefulWidget {
 
 class _CustomRulesPageState extends State<CustomRulesPage> {
   final _rulesController = TextEditingController();
+  late final _source = dataSource!;
+  List<String>? _original;
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -33,7 +36,8 @@ class _CustomRulesPageState extends State<CustomRulesPage> {
       _error = null;
     });
     try {
-      final rules = await dataSource!.getUserRules();
+      final rules = await _source.getUserRules();
+      _original = List.unmodifiable(rules);
       if (!mounted) return;
       setState(() {
         _rulesController.text = rules.join('\n');
@@ -49,29 +53,56 @@ class _CustomRulesPageState extends State<CustomRulesPage> {
   }
 
   Future<void> _save() async {
-    setState(() {
-      _saving = true;
-    });
+    final original = _original;
+    if (_saving || _loading || original == null) return;
+    final rules = _rulesController.text
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+    setState(() => _saving = true);
     try {
-      // Split by newlines, keep all non-empty formatted lines
-      final rules = _rulesController.text
-          .split('\n')
-          .map((line) => line.trim())
-          .toList();
-
-      await dataSource!.setUserRules(rules);
+      if (rules.isEmpty && original.isNotEmpty) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Delete all custom rules?'),
+            content: const Text(
+              'This removes every custom rule on this server.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Delete all'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || confirmed != true) return;
+      }
+      final current = await _source.getUserRules();
       if (!mounted) return;
-      setState(() {
-        _saving = false;
-      });
+      if (!listEquals(original, current)) {
+        showMessage(
+          context,
+          'Rules changed on the server. Reopen this page before saving.',
+          error: true,
+        );
+        return;
+      }
+      await _source.setUserRules(rules);
+      if (!mounted) return;
       showMessage(context, 'Custom rules saved successfully');
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _saving = false;
-      });
       showMessage(context, 'Failed to save rules: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -105,7 +136,7 @@ class _CustomRulesPageState extends State<CustomRulesPage> {
       appBar: AppBar(
         title: const Text('Custom Rules'),
         actions: [
-          if (!_loading)
+          if (!_loading && _original != null)
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 12.0,
@@ -168,15 +199,21 @@ class _CustomRulesPageState extends State<CustomRulesPage> {
                         children: [
                           ActionChip(
                             label: const Text('+ Block Domain'),
-                            onPressed: () => _insertTemplate('||domain.com^'),
+                            onPressed: _saving
+                                ? null
+                                : () => _insertTemplate('||domain.com^'),
                           ),
                           ActionChip(
                             label: const Text('+ Whitelist'),
-                            onPressed: () => _insertTemplate('@@||domain.com^'),
+                            onPressed: _saving
+                                ? null
+                                : () => _insertTemplate('@@||domain.com^'),
                           ),
                           ActionChip(
                             label: const Text('+ Comment'),
-                            onPressed: () => _insertTemplate('! Comment here'),
+                            onPressed: _saving
+                                ? null
+                                : () => _insertTemplate('! Comment here'),
                           ),
                         ],
                       ),
@@ -199,6 +236,7 @@ class _CustomRulesPageState extends State<CustomRulesPage> {
                       ),
                       child: TextFormField(
                         controller: _rulesController,
+                        readOnly: _saving,
                         maxLines: null,
                         keyboardType: TextInputType.multiline,
                         autocorrect: false,
