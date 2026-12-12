@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:adguard_home_client/generated_api/export.dart';
 import 'package:adguard_home_client/pages/blocked_services.dart';
 import 'package:adguard_home_client/pages/blocked_services_schedule.dart';
@@ -8,8 +9,9 @@ import 'package:adguard_home_client/pages/dns_rewrites.dart';
 import 'package:adguard_home_client/pages/dns_tools.dart';
 import 'package:adguard_home_client/pages/filters.dart';
 import 'package:adguard_home_client/utils/datasource.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../support.dart';
 
 class _Management extends SingleDataSource {

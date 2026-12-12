@@ -1,6 +1,6 @@
 import 'package:adguard_home_client/main.dart';
 import 'package:adguard_home_client/utils/messages.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// One server document per page. Keep the current rows in place while a
 /// mutation settles, then reconcile with the server even on a lost response.

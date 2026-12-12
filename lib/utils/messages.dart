@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 void showMessage(BuildContext context, String message, {bool error = false}) {
   final messenger = ScaffoldMessenger.of(context);

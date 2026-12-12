@@ -5,10 +5,10 @@ import 'package:adguard_home_client/pages/settings.dart';
 import 'package:adguard_home_client/pages/home.dart';
 import 'package:adguard_home_client/utils/init.dart';
 import 'package:adguard_home_client/utils/instances.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
 Instance server(String id, {String host = 'demo.demo.demo'}) =>
     Instance(id: id, name: id, host: host, port: 3000, username: 'demo');

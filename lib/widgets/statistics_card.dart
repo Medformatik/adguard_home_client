@@ -1,6 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 final NumberFormat _intFormat = NumberFormat.decimalPattern();
 final DateFormat _tooltipDateFormat = DateFormat('y-MM-dd');

@@ -9,7 +9,7 @@ import 'package:adguard_home_client/utils/instances.dart';
 import 'package:adguard_home_client/utils/messages.dart';
 import 'package:adguard_home_client/widgets/statistics_card.dart';
 import 'package:adguard_home_client/widgets/statistics_table_card.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key});

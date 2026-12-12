@@ -94,7 +94,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
 
       - name: Decode keystore
@@ -118,10 +118,10 @@ jobs:
           } > android/key.properties
 
       - name: Pub get
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Build release AAB
-        run: flutter build appbundle --release
+        run: flutter build appbundle --release --no-pub
 
       - name: Upload AAB to Google Play production draft with release notes
         if: steps.release-notes.outputs.has_release_notes == 'true'

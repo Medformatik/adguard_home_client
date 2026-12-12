@@ -1,7 +1,7 @@
 import 'package:adguard_home_client/generated_api/export.dart';
 import 'package:adguard_home_client/main.dart';
 import 'package:adguard_home_client/utils/messages.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class ClientEditPage extends StatefulWidget {
   final Client? client;

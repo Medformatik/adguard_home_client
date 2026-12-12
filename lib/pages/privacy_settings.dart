@@ -2,7 +2,7 @@ import 'package:adguard_home_client/generated_api/export.dart';
 import 'package:adguard_home_client/main.dart';
 import 'package:adguard_home_client/utils/messages.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class PrivacySettingsPage extends StatefulWidget {
   const PrivacySettingsPage({super.key});

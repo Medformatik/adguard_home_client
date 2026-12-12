@@ -1,8 +1,8 @@
 import 'package:adguard_home_client/interface/querylog.dart';
 import 'package:adguard_home_client/main.dart';
 import 'package:adguard_home_client/utils/messages.dart';
-import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 class QueryLogPage extends StatefulWidget {
   const QueryLogPage({super.key});
@@ -351,9 +351,8 @@ class _QueryLogPageState extends State<QueryLogPage> {
               label,
               style: TextStyle(
                 fontWeight: FontWeight.w600,
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: 0.65),
+                color: Theme.of(context).colorScheme.onSurface
+                    .withValues(alpha: 0.65),
               ),
             ),
           ),
@@ -630,9 +629,8 @@ class _QueryLogTile extends StatelessWidget {
                   entry.questionType,
                   '${entry.elapsedMs} ms',
                 ].join(' • '),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurface.withValues(alpha: 0.6),
-                ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurface.withValues(alpha: 0.6)),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -652,9 +650,8 @@ class _QueryLogTile extends StatelessWidget {
                     ? timeFormat.format(entry.time)
                     : '${dateFormat.format(entry.time)}\n${timeFormat.format(entry.time)}',
                 textAlign: TextAlign.end,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 6),
               Container(

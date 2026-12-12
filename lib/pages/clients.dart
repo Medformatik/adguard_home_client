@@ -1,7 +1,7 @@
 import 'package:adguard_home_client/generated_api/export.dart';
 import 'package:adguard_home_client/pages/client_edit.dart';
 import 'package:adguard_home_client/utils/managed_list.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class ClientsPage extends StatefulWidget {
   const ClientsPage({super.key});

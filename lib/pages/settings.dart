@@ -7,7 +7,7 @@ import 'package:adguard_home_client/utils/init.dart';
 import 'package:adguard_home_client/utils/instances.dart';
 import 'package:adguard_home_client/utils/messages.dart';
 import 'package:adguard_home_client/utils/theme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});

@@ -9,8 +9,8 @@ import 'package:adguard_home_client/pages/home.dart';
 import 'package:adguard_home_client/pages/privacy_settings.dart';
 import 'package:adguard_home_client/pages/querylog.dart';
 import 'package:adguard_home_client/utils/datasource.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   setUp(() {

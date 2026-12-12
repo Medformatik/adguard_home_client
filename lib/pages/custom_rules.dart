@@ -1,7 +1,7 @@
 import 'package:adguard_home_client/main.dart';
 import 'package:adguard_home_client/utils/messages.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class CustomRulesPage extends StatefulWidget {
   const CustomRulesPage({super.key});
@@ -248,8 +248,7 @@ class _CustomRulesPageState extends State<CustomRulesPage> {
                         ),
                         decoration: const InputDecoration(
                           contentPadding: EdgeInsets.all(16),
-                          hintText:
-                              '# Write your custom rules here\n||badsite.com^\n@@||goodsite.com^',
+                          hintText: '# Write your custom rules here\n||badsite.com^\n@@||goodsite.com^',
                           border: InputBorder.none,
                         ),
                       ),

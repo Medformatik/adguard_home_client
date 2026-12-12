@@ -1,11 +1,12 @@
 import 'dart:convert';
+
 import 'package:adguard_home_client/interface/blocked_services.dart';
 import 'package:adguard_home_client/pages/blocked_services_schedule.dart';
 import 'package:adguard_home_client/generated_api/export.dart'
     hide BlockedService;
 import 'package:adguard_home_client/utils/managed_list.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
 class BlockedServicesPage extends StatefulWidget {
   const BlockedServicesPage({super.key});

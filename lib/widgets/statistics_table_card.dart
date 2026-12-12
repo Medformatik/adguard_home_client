@@ -1,5 +1,5 @@
 import 'package:adguard_home_client/widgets/statistics_card.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class StatisticsTableCard extends StatefulWidget {
   final String title;

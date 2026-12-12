@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:adguard_home_client/interface/adguardhome.dart';
 import 'package:adguard_home_client/utils/datasource.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,20 +54,17 @@ void main() {
     final client = await _stats(() => 6);
     expect((await client.stats.snapshot()).period, 0.25);
   });
-  test(
-    'unified requests a common lookback before combining hourly and daily servers',
-    () async {
-      final requests = <Uri>[];
-      final ds = UnifiedDataSource(
-        [await _stats(() => 6), await _stats(() => 720, requests: requests)],
-        ['Short', 'Long'],
-      );
-      final stats = await ds.snapshot();
-      expect(requests.last.queryParameters['recent'], '21600000');
-      expect(stats.dnsQueriesSeries, [2, 2, 2, 2, 2, 2]);
-      expect(stats.period, 0.25);
-    },
-  );
+  test('unified requests a common lookback before combining hourly and daily servers', () async {
+    final requests = <Uri>[];
+    final ds = UnifiedDataSource(
+      [await _stats(() => 6), await _stats(() => 720, requests: requests)],
+      ['Short', 'Long'],
+    );
+    final stats = await ds.snapshot();
+    expect(requests.last.queryParameters['recent'], '21600000');
+    expect(stats.dnsQueriesSeries, [2, 2, 2, 2, 2, 2]);
+    expect(stats.period, 0.25);
+  });
   test('an offline server leaves healthy statistics available', () async {
     final ds = UnifiedDataSource(
       [await _stats(() => 0), await _stats(() => 24)],

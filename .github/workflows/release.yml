@@ -27,7 +27,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.44.6
+          flutter-version: 3.50.1
           cache: true
 
       - name: Decode keystore
@@ -51,10 +51,10 @@ jobs:
           } > android/key.properties
 
       - name: Pub get
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --no-pub
 
       - name: Upload to release
         if: github.event_name == 'release'

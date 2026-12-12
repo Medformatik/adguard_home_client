@@ -69,7 +69,7 @@ Server configuration screens operate on one AdGuard Home instance at a time. Sel
 
 ## Build from source
 
-Release builds use Flutter 3.44.6 with Dart 3.12.2. Use that SDK to reproduce the checked-in dependency versions.
+Release builds use Flutter 3.50.1 with Dart 3.14.0 and JDK 17. Use that SDK to reproduce the checked-in dependency versions.
 
 ```bash
 git clone https://github.com/Medformatik/adguard_home_client.git

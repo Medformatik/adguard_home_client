@@ -6,12 +6,13 @@ publish_to: "none"
 version: 2.1.1+6
 
 environment:
-  sdk: ^3.12.2
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
 
 dependencies:
   cupertino_icons: ^1.0.8
   dio: ^5.10.0
-  dynamic_system_colors: ^1.9.0
+  dynamic_color: ^2.1.0
   fl_chart: ^1.2.0
   flutter:
     sdk: flutter
@@ -22,6 +23,7 @@ dependencies:
   http: ^1.6.0
   intl: ^0.20.3
   json_annotation: ^4.12.0
+  material_ui: ^1.13.0
   retrofit: ^4.9.2
 
 dev_dependencies:

@@ -1,8 +1,8 @@
 import 'package:adguard_home_client/interface/adguardhome.dart';
 import 'package:adguard_home_client/main.dart' as app;
 import 'package:adguard_home_client/utils/datasource.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 AdGuardHome demo() =>
     AdGuardHome(host: 'demo.demo.demo', username: 'demo', password: 'demo');

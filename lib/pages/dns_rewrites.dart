@@ -1,6 +1,6 @@
 import 'package:adguard_home_client/generated_api/export.dart';
 import 'package:adguard_home_client/utils/managed_list.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class DnsRewritesPage extends StatefulWidget {
   const DnsRewritesPage({super.key});

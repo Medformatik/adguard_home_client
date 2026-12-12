@@ -1,5 +1,5 @@
 import 'package:adguard_home_client/generated_api/export.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class BlockedServicesSchedulePage extends StatefulWidget {
   const BlockedServicesSchedulePage({super.key, required this.schedule});

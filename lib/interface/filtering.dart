@@ -134,8 +134,7 @@ class AdGuardHomeFiltering {
       name: 'Peter Lowe\'s Ad and tracking list',
       enabled: false,
       rulesCount: 3500,
-      url:
-          'https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext',
+      url: 'https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext',
     ),
   ];
 
