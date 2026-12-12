@@ -7,6 +7,7 @@ import 'package:adguard_home_client/pages/home.dart';
 import 'package:adguard_home_client/pages/querylog.dart';
 import 'package:adguard_home_client/utils/datasource.dart';
 import 'package:adguard_home_client/utils/instances.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,6 +33,36 @@ class _Updated extends SingleDataSource {
 }
 
 void main() {
+  testWidgets('a short instance name fits beside the dashboard actions', (
+    tester,
+  ) async {
+    app.activeInstanceName.value = 'Home 01';
+    addTearDown(() => app.activeInstanceName.value = null);
+    await showPage(tester, const HomePage(), size: const Size(360, 720));
+    await tester.pumpAndSettle();
+    final name = tester.renderObject<RenderParagraph>(find.text('Home 01'));
+    expect(name.didExceedMaxLines, isFalse);
+    expect(find.byTooltip('Settings').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Query log').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Disable protection').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('filter title fits between the back button and both actions', (
+    tester,
+  ) async {
+    await showPage(tester, const Scaffold(), size: const Size(360, 720));
+    tester
+        .state<NavigatorState>(find.byType(Navigator))
+        .push(MaterialPageRoute<void>(builder: (_) => const FiltersPage()));
+    await tester.pumpAndSettle();
+    expect(find.byType(BackButton).hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Force Reload Rules').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Reload Status').hitTestable(), findsOneWidget);
+    final title = tester.widget<AppBar>(find.byType(AppBar)).title!;
+    final label = tester.renderObject<RenderParagraph>(find.byWidget(title));
+    expect(label.didExceedMaxLines, isFalse);
+  });
+
   testWidgets('switcher scrolls to management on a phone', (tester) async {
     await Hive.openBox('settings', bytes: Uint8List(0));
     await Hive.openBox('instances', bytes: Uint8List(0));

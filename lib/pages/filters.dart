@@ -285,10 +285,10 @@ class _FiltersPageState extends State<FiltersPage>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Filters & Blocklists'),
+        title: const Text('Filters'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_outlined),
+            icon: const Icon(Icons.sync),
             tooltip: 'Force Reload Rules',
             onPressed: canChange ? _refreshFilters : null,
           ),

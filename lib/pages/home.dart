@@ -365,6 +365,7 @@ class _HomePageState extends State<_Dashboard> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 8,
         title: InkWell(
           onTap: _writing ? null : () => _showInstanceSwitcher(context),
           borderRadius: BorderRadius.circular(12),
