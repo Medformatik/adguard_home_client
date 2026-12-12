@@ -56,7 +56,6 @@ class _HomePageState extends State<_Dashboard> {
 
   void _load() {
     final ds = widget.source;
-    ds.invalidateStats();
     _snapshot = ds.snapshot();
     _version = ds.version();
   }
@@ -314,10 +313,14 @@ class _StatsBody extends StatelessWidget {
       spacing: 16.0,
       children: [
         _ProtectionsCard(key: protectionsKey),
+        if (snapshot.unavailable.isNotEmpty)
+          Text(
+            'Partial statistics. Unavailable: ${snapshot.unavailable.join(", ")}',
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(8.0, 12.0, 0.0, 0),
           child: Text(
-            'Statistics for the last ${snapshot.period} days',
+            'Statistics for the last ${snapshot.periodLabel}',
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.bold,
               color: scheme.onSurface.withValues(alpha: 0.65),
@@ -329,7 +332,9 @@ class _StatsBody extends StatelessWidget {
           secondary: snapshot.avgProcessingTime,
           secondaryPrefix: '~',
           secondarySuffix: 'ms',
-          graph: snapshot.dnsQueriesPerDay,
+          bucket: snapshot.bucket,
+          capturedAt: snapshot.capturedAt,
+          graph: snapshot.dnsQueriesSeries,
           title: 'DNS Queries',
           textColor: scheme.primary,
           icon: Icons.dns,
@@ -338,21 +343,27 @@ class _StatsBody extends StatelessWidget {
           primary: snapshot.blockedFiltering,
           secondary: snapshot.blockedPercentage,
           secondarySuffix: '%',
-          graph: snapshot.blockedFilteringPerDay,
+          bucket: snapshot.bucket,
+          capturedAt: snapshot.capturedAt,
+          graph: snapshot.blockedFilteringSeries,
           title: 'Blocked by Filters',
           textColor: scheme.error,
           icon: Icons.security,
         ),
         StatisticsCard(
           primary: snapshot.replacedSafebrowsing,
-          graph: snapshot.replacedSafebrowsingPerDay,
+          bucket: snapshot.bucket,
+          capturedAt: snapshot.capturedAt,
+          graph: snapshot.replacedSafebrowsingSeries,
           title: 'Blocked malware/phishing',
           textColor: scheme.tertiary,
           icon: Icons.coronavirus,
         ),
         StatisticsCard(
           primary: snapshot.replacedParental,
-          graph: snapshot.replacedParentalPerDay,
+          bucket: snapshot.bucket,
+          capturedAt: snapshot.capturedAt,
+          graph: snapshot.replacedParentalSeries,
           title: 'Blocked adult websites',
           textColor: scheme.secondary,
           icon: Icons.person,

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 final NumberFormat _intFormat = NumberFormat.decimalPattern();
 final DateFormat _tooltipDateFormat = DateFormat('y-MM-dd');
+final DateFormat _tooltipHourFormat = DateFormat('y-MM-dd HH:00');
 
 String formatNumber(num value) {
   return _intFormat.format(value);
@@ -19,6 +20,8 @@ class StatisticsCard extends StatelessWidget {
   final String? secondaryPrefix;
   final String? secondarySuffix;
   final List<num>? graph;
+  final Duration bucket;
+  final DateTime? capturedAt;
 
   const StatisticsCard({
     super.key,
@@ -31,6 +34,8 @@ class StatisticsCard extends StatelessWidget {
     this.secondaryPrefix,
     this.secondarySuffix,
     this.graph,
+    this.bucket = const Duration(days: 1),
+    this.capturedAt,
   });
 
   String _format(num value) => formatNumber(value);
@@ -123,13 +128,16 @@ class StatisticsCard extends StatelessWidget {
                               touchedSpot,
                             ) {
                               final lastIndex = graph!.length - 1;
-                              final date = DateTime.now().subtract(
-                                Duration(
-                                  days: lastIndex - touchedSpot.x.toInt(),
-                                ),
-                              );
+                              final date = (capturedAt ?? DateTime.now())
+                                  .subtract(
+                                    bucket *
+                                        (lastIndex - touchedSpot.x.toInt()),
+                                  );
+                              final format = bucket.inHours == 1
+                                  ? _tooltipHourFormat
+                                  : _tooltipDateFormat;
                               return LineTooltipItem(
-                                '${_tooltipDateFormat.format(date)}\n${_format(touchedSpot.y.toInt())}',
+                                '${format.format(date)}\n${_format(touchedSpot.y.toInt())}',
                                 TextStyle(
                                   color: theme.colorScheme.onInverseSurface,
                                   fontWeight: FontWeight.bold,

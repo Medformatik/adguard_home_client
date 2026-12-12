@@ -46,9 +46,6 @@ abstract class DataSource {
   Map<String, String> get sources;
   SingleDataSource rulesFor(QueryLogEntry entry);
 
-  /// Drop any cached stats so the next [snapshot] performs a fresh fetch.
-  void invalidateStats();
-
   Future<StatsSnapshot> snapshot();
   Future<QueryLogBatch> queryLog({
     int limit = 100,
@@ -136,9 +133,6 @@ class SingleDataSource implements DataSource {
 
   @override
   SingleDataSource rulesFor(QueryLogEntry entry) => this;
-
-  @override
-  void invalidateStats() => client.stats.refresh();
 
   @override
   Future<StatsSnapshot> snapshot() => client.stats.snapshot();
@@ -401,17 +395,30 @@ class UnifiedDataSource implements DataSource {
   }
 
   @override
-  void invalidateStats() {
-    for (final c in clients) {
-      c.stats.refresh();
-    }
-  }
-
-  @override
   Future<StatsSnapshot> snapshot() async {
     if (clients.isEmpty) return _emptySnapshot;
-    final snapshots = await Future.wait(clients.map((c) => c.stats.snapshot()));
-    return _mergeSnapshots(snapshots);
+    final configs = await _read(
+      clients.asMap().keys,
+      (i) => clients[i].stats.config(),
+    );
+    const hour = Duration.millisecondsPerHour;
+    final recent =
+        configs.values.values.map((c) => c.interval.toInt()).reduce(min) ~/
+        hour *
+        hour;
+    if (recent <= 0) throw StateError('Invalid statistics interval');
+    final results = await _read(
+      configs.values.keys,
+      (i) => clients[i].stats.snapshot(recent: recent),
+    );
+    final snapshots = results.values.values.toList();
+    if (snapshots.any((s) => s.bucket != snapshots.first.bucket)) {
+      throw StateError('Incompatible statistics time units');
+    }
+    return _mergeSnapshots(snapshots, [
+      ...configs.unavailable,
+      ...results.unavailable,
+    ]);
   }
 
   @override
@@ -651,7 +658,10 @@ class UnifiedDataSource implements DataSource {
   Future<void> clearDnsCache() async => _configurationUnsupported();
 }
 
-StatsSnapshot _mergeSnapshots(List<StatsSnapshot> snaps) {
+StatsSnapshot _mergeSnapshots(
+  List<StatsSnapshot> snaps,
+  List<String> unavailable,
+) {
   if (snaps.isEmpty) return _emptySnapshot;
 
   int sumInt(int Function(StatsSnapshot) f) =>
@@ -722,16 +732,19 @@ StatsSnapshot _mergeSnapshots(List<StatsSnapshot> snaps) {
     replacedParental: sumInt((s) => s.replacedParental),
     replacedSafesearch: sumInt((s) => s.replacedSafesearch),
     avgProcessingTime: weightedAvg,
-    period: snaps.map((s) => s.period).fold<int>(0, max),
+    lookback: snaps.first.lookback,
+    bucket: snaps.first.bucket,
+    capturedAt: snaps.first.capturedAt,
+    unavailable: unavailable,
     topQueriedDomains: mergeMap((s) => s.topQueriedDomains),
     topBlockedDomains: mergeMap((s) => s.topBlockedDomains),
     topClients: mergeMap((s) => s.topClients),
     topUpstreamsResponses: mergeMap((s) => s.topUpstreamsResponses),
     topUpstreamsAvgTime: mergeUpstreamLatency(),
-    dnsQueriesPerDay: zipSum((s) => s.dnsQueriesPerDay),
-    blockedFilteringPerDay: zipSum((s) => s.blockedFilteringPerDay),
-    replacedSafebrowsingPerDay: zipSum((s) => s.replacedSafebrowsingPerDay),
-    replacedParentalPerDay: zipSum((s) => s.replacedParentalPerDay),
+    dnsQueriesSeries: zipSum((s) => s.dnsQueriesSeries),
+    blockedFilteringSeries: zipSum((s) => s.blockedFilteringSeries),
+    replacedSafebrowsingSeries: zipSum((s) => s.replacedSafebrowsingSeries),
+    replacedParentalSeries: zipSum((s) => s.replacedParentalSeries),
   );
 }
 
@@ -743,14 +756,16 @@ final StatsSnapshot _emptySnapshot = StatsSnapshot(
   replacedParental: 0,
   replacedSafesearch: 0,
   avgProcessingTime: 0,
-  period: 0,
+  lookback: Duration.zero,
+  bucket: const Duration(days: 1),
+  capturedAt: DateTime.fromMillisecondsSinceEpoch(0),
   topQueriedDomains: const {},
   topBlockedDomains: const {},
   topClients: const {},
   topUpstreamsResponses: const {},
   topUpstreamsAvgTime: const {},
-  dnsQueriesPerDay: const [],
-  blockedFilteringPerDay: const [],
-  replacedSafebrowsingPerDay: const [],
-  replacedParentalPerDay: const [],
+  dnsQueriesSeries: const [],
+  blockedFilteringSeries: const [],
+  replacedSafebrowsingSeries: const [],
+  replacedParentalSeries: const [],
 );
