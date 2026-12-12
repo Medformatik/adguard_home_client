@@ -12,9 +12,9 @@ class AdGuardHomeFiltering {
       return FilterStatus(
         enabled: true,
         interval: 36,
-        filters: _demoBlocklists,
-        whitelistFilters: _demoWhitelists,
-        userRules: _client.demoUserRules,
+        filters: List.of(_demoBlocklists),
+        whitelistFilters: List.of(_demoWhitelists),
+        userRules: List.of(_client.demoUserRules),
       );
     }
     return _client.restClient.filtering.filteringStatus();
@@ -23,7 +23,7 @@ class AdGuardHomeFiltering {
   /// Fetch user-defined rules.
   Future<List<String>> getUserRules() async {
     if (_client.isDemo) {
-      return _client.demoUserRules;
+      return List.of(_client.demoUserRules);
     }
     final response = await _client.restClient.filtering.filteringStatus();
     return response.userRules ?? [];
@@ -106,10 +106,15 @@ class AdGuardHomeFiltering {
   /// Refresh rules lists
   Future<void> refreshFilters() async {
     if (_client.isDemo) return;
-    await _client.restClient.filtering.filteringRefresh();
+    // The server serializes refreshes. Omitting the body selects blocklists.
+    for (final whitelist in [false, true]) {
+      await _client.restClient.filtering.filteringRefresh(
+        body: FilterRefreshRequest(whitelist: whitelist),
+      );
+    }
   }
 
-  static final List<Filter> _demoBlocklists = [
+  late final List<Filter> _demoBlocklists = [
     const Filter(
       id: 1,
       name: 'AdGuard Base Filter',
@@ -134,7 +139,7 @@ class AdGuardHomeFiltering {
     ),
   ];
 
-  static final List<Filter> _demoWhitelists = [
+  late final List<Filter> _demoWhitelists = [
     const Filter(
       id: 10,
       name: 'My Whitelist Filter',

@@ -9,7 +9,11 @@ class AdGuardHomeClients {
   /// Fetch all configured clients
   Future<Clients> getClients() async {
     if (_client.isDemo) {
-      return _demoClientsData;
+      return Clients(
+        clients: List.of(_demoClientsData.clients!),
+        autoClients: _demoClientsData.autoClients,
+        supportedTags: _demoClientsData.supportedTags,
+      );
     }
     return _client.restClient.clients.clientsStatus();
   }
@@ -50,7 +54,7 @@ class AdGuardHomeClients {
     );
   }
 
-  static final Clients _demoClientsData = Clients(
+  late final Clients _demoClientsData = Clients(
     clients: [
       const Client(
         name: 'Kids iPad',

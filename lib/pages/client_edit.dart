@@ -54,7 +54,7 @@ class _ClientEditPageState extends State<ClientEditPage> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_saving || !_formKey.currentState!.validate()) return;
 
     setState(() => _saving = true);
 
@@ -64,6 +64,18 @@ class _ClientEditPageState extends State<ClientEditPage> {
         .where((s) => s.isNotEmpty)
         .toList();
 
+    final current = widget.client?.safeSearch;
+    final useDefaults =
+        _safesearchEnabled &&
+        ![
+          current?.bing,
+          current?.duckduckgo,
+          current?.ecosia,
+          current?.google,
+          current?.pixabay,
+          current?.yandex,
+          current?.youtube,
+        ].contains(true);
     final payload = Client(
       name: _nameController.text.trim(),
       ids: ids,
@@ -74,13 +86,13 @@ class _ClientEditPageState extends State<ClientEditPage> {
       safesearchEnabled: _safesearchEnabled,
       safeSearch: SafeSearchConfig(
         enabled: _safesearchEnabled,
-        bing: widget.client?.safeSearch?.bing,
-        duckduckgo: widget.client?.safeSearch?.duckduckgo,
-        ecosia: widget.client?.safeSearch?.ecosia,
-        google: widget.client?.safeSearch?.google,
-        pixabay: widget.client?.safeSearch?.pixabay,
-        yandex: widget.client?.safeSearch?.yandex,
-        youtube: widget.client?.safeSearch?.youtube,
+        bing: useDefaults ? true : current?.bing,
+        duckduckgo: useDefaults ? true : current?.duckduckgo,
+        ecosia: useDefaults ? true : current?.ecosia,
+        google: useDefaults ? true : current?.google,
+        pixabay: useDefaults ? true : current?.pixabay,
+        yandex: useDefaults ? true : current?.yandex,
+        youtube: useDefaults ? true : current?.youtube,
       ),
       useGlobalBlockedServices: widget.client?.useGlobalBlockedServices ?? true,
       blockedServicesSchedule: widget.client?.blockedServicesSchedule,
@@ -118,6 +130,10 @@ class _ClientEditPageState extends State<ClientEditPage> {
     final theme = Theme.of(context);
     final isEdit = widget.client != null;
 
+    return PopScope(canPop: !_saving, child: _editor(context, theme, isEdit));
+  }
+
+  Widget _editor(BuildContext context, ThemeData theme, bool isEdit) {
     return Scaffold(
       appBar: AppBar(title: Text(isEdit ? 'Edit Client' : 'Add Client')),
       body: _saving

@@ -108,6 +108,7 @@ class _DnsToolsPageState extends State<DnsToolsPage> {
   @override
   Widget build(BuildContext context) {
     final info = _info;
+    final file = info?.upstreamDnsFile?.trim() ?? '';
     return Scaffold(
       appBar: AppBar(title: const Text('DNS diagnostics')),
       body: _error != null
@@ -129,8 +130,10 @@ class _DnsToolsPageState extends State<DnsToolsPage> {
                     children: [
                       _valueTile(
                         Icons.dns_outlined,
-                        'Upstream DNS servers',
-                        _list(info.upstreamDns),
+                        file.isEmpty
+                            ? 'Upstream DNS servers'
+                            : 'Upstream DNS file',
+                        file.isEmpty ? _list(info.upstreamDns) : file,
                       ),
                       _valueTile(
                         Icons.alt_route,
@@ -198,10 +201,12 @@ class _DnsToolsPageState extends State<DnsToolsPage> {
                               )
                             : const Icon(Icons.network_check_outlined),
                         title: const Text('Test upstream DNS servers'),
-                        subtitle: const Text(
-                          'Verify that every configured resolver responds',
+                        subtitle: Text(
+                          file.isNotEmpty
+                              ? 'The server loads resolvers from a file. Its contents are unavailable for testing.'
+                              : 'Verify that every configured resolver responds',
                         ),
-                        onTap: _testing ? null : _test,
+                        onTap: _testing || file.isNotEmpty ? null : _test,
                       ),
                       ListTile(
                         leading: const Icon(Icons.cleaning_services_outlined),
