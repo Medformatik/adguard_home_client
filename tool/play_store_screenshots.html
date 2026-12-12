@@ -2,244 +2,224 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AdGuard Home Client — Play Store screenshots</title>
+  <title>AdGuard Home Client • Store artwork</title>
   <style>
-    * { box-sizing: border-box; }
-    html, body { width: 1520px; height: 3040px; margin: 0; overflow: hidden; }
-    body {
-      color: #f5fff9;
-      font-family: "SF Pro Display", "SF Pro Text", Inter, Arial, sans-serif;
-      background: #063f38;
+    @font-face {
+      font-family: Outfit;
+      font-weight: 100 900;
+      src: url('../build/store/node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2');
     }
-    .slide {
+    * { box-sizing: border-box }
+    body, h1 { margin: 0 }
+    main {
+      --paper: #075548;
+      --ink: #effff7;
+      --cable: #168373;
+      --signal: #7de8c1;
+      width: 1080px;
+      height: 1920px;
       position: relative;
-      width: 1520px;
-      height: 3040px;
       overflow: hidden;
-      isolation: isolate;
-      background:
-        linear-gradient(155deg, rgba(0, 58, 49, .96) 0%, rgba(0, 108, 91, .84) 44%, rgba(48, 75, 68, .92) 100%),
-        url("../assets/images/play-store/screenshots/2026/material-expressive-background.png") center / cover;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: Outfit, sans-serif;
     }
-    .slide::before, .slide::after {
-      content: "";
-      position: absolute;
-      z-index: -1;
-      border-radius: 999px;
-      filter: blur(2px);
-    }
-    .slide::before {
-      width: 1050px;
-      height: 1050px;
-      right: -430px;
-      top: -370px;
-      background: rgba(148, 244, 220, .20);
-    }
-    .slide::after {
-      width: 900px;
-      height: 900px;
-      left: -460px;
-      bottom: -370px;
-      background: rgba(255, 216, 237, .13);
-    }
-    .brand {
-      position: absolute;
-      top: 94px;
-      left: 104px;
-      display: flex;
-      align-items: center;
-      gap: 30px;
-      font-size: 40px;
-      font-weight: 650;
-      letter-spacing: -.5px;
-    }
-    .brand img {
-      width: 74px;
-      height: 74px;
-      border-radius: 18px;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, .20);
-    }
-    .copy {
-      position: absolute;
-      z-index: 5;
-      top: 255px;
-      left: 104px;
-      width: 1312px;
-    }
+    .lilac { --paper: #dbd3ff; --ink: #291d53; --cable: #c1b2f6; --signal: #9973e8 }
+    .mint { --paper: #a4f5d2; --ink: #073f38; --cable: #79deb9; --signal: #1aad8e }
+    .apricot { --paper: #ffdaae; --ink: #502930; --cable: #ffc088; --signal: #fb8e5c }
     h1 {
-      max-width: 1320px;
-      margin: 0;
-      font-size: 136px;
-      line-height: .99;
-      letter-spacing: -6.2px;
-      font-weight: 760;
-      text-wrap: balance;
-    }
-    .subtitle {
-      max-width: 1200px;
-      margin: 42px 0 0;
-      color: rgba(238, 255, 248, .84);
-      font-size: 46px;
-      line-height: 1.25;
-      letter-spacing: -.8px;
-      font-weight: 500;
-    }
-    .device {
       position: absolute;
-      z-index: 2;
-      width: 1060px;
-      left: 230px;
-      top: 790px;
-      padding: 18px;
-      border-radius: 92px;
-      background: linear-gradient(150deg, #24302e 0%, #080d0c 46%, #1b2725 100%);
-      box-shadow: 0 76px 120px rgba(0, 20, 17, .46), 0 22px 40px rgba(0, 0, 0, .30);
-      transform: rotate(-1.2deg);
+      left: 86px;
+      top: 0;
+      width: 670px;
+      height: 320px;
+      display: grid;
+      align-content: center;
+      font-size: 100px;
+      font-weight: 712;
+      line-height: 1;
+      letter-spacing: -.028em;
+      word-spacing: .01em;
+      white-space: pre;
     }
-    .screen {
-      overflow: hidden;
-      border-radius: 75px;
-      background: #fff8ff;
-    }
-    .status {
-      position: relative;
-      height: 100px;
-      color: #181218;
-      background: #fff8ff;
-      font-size: 35px;
-      font-weight: 700;
-    }
-    .status .time { position: absolute; left: 52px; top: 30px; }
-    .status .camera {
+    img {
       position: absolute;
-      width: 22px;
-      height: 22px;
-      left: calc(50% - 11px);
-      top: 34px;
-      border-radius: 50%;
-      background: #171717;
+      top: 322px;
+      left: 90px;
+      border-radius: 58px;
+      box-shadow: 0 0 0 8px #ffffff42, 0 26px 52px #0f17342b, 0 5px 12px #0f17341c;
     }
-    .status .icons { position: absolute; right: 48px; top: 27px; letter-spacing: 8px; }
-    .viewport { overflow: hidden; }
-    .capture {
-      display: block;
-      width: 100%;
-      height: auto;
-      margin-top: -101px;
+    svg { display: block }
+    .banner { width: 1024px; height: 500px }
+    .readme { width: 1600px; height: 360px }
+    .banner h1 { left: 102px; width: 518px; height: 500px; font-size: 82px }
+    .readme h1 { left: 116px; width: 1020px; height: 360px; font-size: 102px }
+    .traces {
+      fill: none;
+      stroke: var(--cable);
+      stroke-width: 13;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
-    .device.dual {
-      width: 680px;
-      padding: 13px;
-      border-radius: 66px;
-      box-shadow: 0 56px 92px rgba(0, 20, 17, .43), 0 16px 30px rgba(0, 0, 0, .28);
-    }
-    .device.dual .screen { border-radius: 54px; }
-    .device.dual .status { height: 66px; font-size: 23px; }
-    .device.dual .status .time { left: 34px; top: 19px; }
-    .device.dual .status .camera { width: 15px; height: 15px; left: calc(50% - 7px); top: 22px; }
-    .device.dual .status .icons { right: 30px; top: 17px; letter-spacing: 5px; }
-    .device.dual .capture { margin-top: -65px; }
-    .device.dual.first { left: 62px; top: 1050px; transform: rotate(-3.2deg); }
-    .device.dual.second { left: 778px; top: 1280px; transform: rotate(3.4deg); }
-    .slide.slide-6 .device {
-      width: 1020px;
-      left: 250px;
-      top: 860px;
-    }
-    .feature-pill {
-      position: absolute;
-      z-index: 8;
-      right: 85px;
-      bottom: 82px;
-      padding: 24px 40px;
-      border: 2px solid rgba(255, 255, 255, .24);
-      border-radius: 999px;
-      color: #003c32;
-      background: #95f4dc;
-      box-shadow: 0 16px 36px rgba(0, 30, 24, .30);
-      font-size: 34px;
-      font-weight: 720;
+    .pulse { fill: var(--signal); stroke: var(--paper); stroke-width: 8 }
+    .art {
+      fill: #f4fff5;
+      stroke: #063e38;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      stroke-width: 8;
     }
   </style>
 </head>
 <body>
-  <main class="slide">
-    <div class="brand">
-      <img src="../assets/images/play-store/app_icon.png" alt="">
-      <span>AdGuard Home Client</span>
-    </div>
-    <section class="copy">
-      <h1 id="title"></h1>
-      <p class="subtitle" id="subtitle"></p>
-    </section>
-    <div id="devices"></div>
-    <div class="feature-pill" id="pill"></div>
-  </main>
+  <!-- All spot illustrations share a 200-unit coordinate system. -->
+  <svg width="0" height="0" aria-hidden="true">
+    <defs>
+      <g id="server" class="art">
+        <rect x="19" y="0" width="162" height="54" rx="17" fill="#6ed9ba"/>
+        <rect x="19" y="0" width="162" height="44" rx="17"/>
+        <circle cx="44" cy="22" r="8" fill="#13b58a" stroke="none"/>
+        <circle cx="69" cy="22" r="8" fill="#ff9953" stroke="none"/>
+        <path d="M119 22h35"/>
+      </g>
+      <g id="house" class="art">
+        <rect x="36" y="55" width="128" height="95" fill="#0c9077"/>
+        <rect x="131" y="20" width="25" height="55" rx="5" fill="#ffe483"/>
+        <path d="M13 68 88 12Q100 2 112 12L187 68Q198 78 187 90L177 99 100 41 23 99 13 90Q2 78 13 68Z" fill="#83f2b9"/>
+        <use href="#server" y="82"/>
+        <use href="#server" y="137"/>
+      </g>
+      <g id="shield" class="art">
+        <path d="M100 9Q141 32 177 37Q180 152 100 192Q20 152 23 37Q59 32 100 9Z" fill="#39bb89"/>
+        <path d="M100 9Q141 32 177 37Q171 132 100 169Q29 132 23 37Q59 32 100 9Z" fill="#d5fa79"/>
+        <path d="M65 89 90 114 137 65" fill="none" stroke-width="15"/>
+      </g>
+      <g id="log" class="art">
+        <path d="M113 141 159 187Q170 198 183 185L187 181Q198 170 187 159L140 112Z" fill="#ff996f"/>
+        <circle cx="82" cy="82" r="72" fill="#77ebbe"/>
+        <circle cx="82" cy="82" r="53"/>
+        <path d="M53 82 73 102 111 62" fill="none" stroke-width="12"/>
+      </g>
+      <g id="servers" class="art">
+        <use href="#server" y="45"/>
+        <use href="#server" y="102"/>
+        <path d="M42 25H148L133 10M148 25 133 40M158 177H52L67 192M52 177 67 162" fill="none" stroke-width="11"/>
+      </g>
+      <g id="pause" class="art">
+        <rect x="80" y="6" width="40" height="30" rx="8" fill="#ff9776"/>
+        <path d="M154 54 168 39M158 29l20 20" fill="none" stroke-width="12"/>
+        <circle cx="100" cy="111" r="81" fill="#b9a2ff"/>
+        <circle cx="100" cy="111" r="60"/>
+        <path d="M84 89v44M116 89v44" stroke-width="16"/>
+      </g>
+      <g id="clients" class="art">
+        <rect x="8" y="33" width="161" height="119" rx="16" fill="#b4a1ff"/>
+        <path d="M9 126H168M85 153V173M52 174H126"/>
+        <rect x="117" y="77" width="75" height="111" rx="15" fill="#97f5c2"/>
+        <path d="M148 171h13"/>
+        <path d="M46 81 62 97 95 63" fill="none" stroke-width="11"/>
+      </g>
+      <g id="filters" class="art">
+        <path d="M14 50 79 120V184L122 164V120L186 50Z" fill="#6ad9b7"/>
+        <rect x="9" y="18" width="182" height="44" rx="15" fill="#ffdd70"/>
+        <path d="M162 122v52M136 148h52" fill="none"/>
+      </g>
+      <g id="services" class="art">
+        <rect x="11" y="11" width="77" height="77" rx="21" fill="#ffdc71"/>
+        <rect x="112" y="11" width="77" height="77" rx="21" fill="#b7a3ff"/>
+        <rect x="11" y="112" width="77" height="77" rx="21" fill="#8af2c4"/>
+        <circle cx="148" cy="148" r="43" fill="#ff9776"/>
+        <path d="M119 177 177 119" stroke-width="10"/>
+      </g>
+      <g id="privacy" class="art">
+        <rect x="55" y="11" width="90" height="126" rx="45"/>
+        <rect x="77" y="33" width="46" height="91" rx="23" fill="var(--paper)"/>
+        <rect x="24" y="77" width="152" height="114" rx="26" fill="#52c89e"/>
+        <rect x="24" y="70" width="152" height="109" rx="26" fill="#9cf9c2"/>
+        <circle cx="100" cy="116" r="14" fill="#063e38"/>
+        <path d="M100 127v19" stroke-width="13"/>
+      </g>
+      <g id="spark" fill="#e1fa88">
+        <path d="M0 -23Q3 -3 23 0Q3 3 0 23Q-3 3 -23 0Q-3 -3 0 -23"/>
+      </g>
+      <g id="hero">
+        <circle cx="100" cy="100" r="124" fill="#108675"/>
+        <circle cx="100" cy="100" r="110" fill="#24ab8f"/>
+        <use href="#house" transform="translate(-9 -3)"/>
+        <use href="#shield" transform="translate(104 95) scale(.63) rotate(9 100 100)"/>
+        <use href="#spark" transform="translate(184 10) scale(.8)"/>
+        <use href="#spark" transform="translate(-10 70) scale(.56)"/>
+      </g>
+      <g id="wires">
+        <path class="traces" d="M-40 47H43Q80 47 80 10V-60M-40 82H47Q115 82 115 14V-60M-40 117H55Q128 117 168 77L213 32Q240 5 240 -40"/>
+        <circle class="pulse" cx="47" cy="82" r="14"/>
+      </g>
+    </defs>
+  </svg>
+
+  <template id="phone">
+    <svg width="1080" height="1920" aria-hidden="true">
+      <g class="traces">
+        <path d="M865 -25V51Q865 156 970 156H1110"/>
+        <path d="M918 -25V47Q918 103 974 103H1110M1110 209H969Q921 209 921 257V375"/>
+        <path d="M-10 544Q44 544 44 608V780Q44 861 125 861H167M1090 1366Q1036 1366 1036 1302V1050Q1036 969 955 969H912"/>
+      </g>
+      <circle class="pulse" cx="1036" cy="156" r="19"/>
+      <circle class="pulse" cx="44" cy="723" r="19"/>
+      <circle class="pulse" cx="1036" cy="1145" r="19"/>
+      <use href="#wires" transform="translate(-8 1935) scale(1 -1)"/>
+      <use href="#wires" transform="translate(1095 1935) scale(-1 -1)"/>
+      <use id="icon" transform="translate(770 56) scale(1.02) rotate(8 100 100)"/>
+    </svg>
+    <img alt="">
+  </template>
+
+  <template id="wide">
+    <svg width="100%" height="100%" aria-hidden="true">
+      <use href="#wires" transform="translate(0 0) scale(.84)"/>
+      <use href="#wires" id="corner"/>
+      <g id="network">
+        <path class="traces" d="M-127 -100V-59Q-127 -9 -77 -9H-70Q-31 -9 -31 30V42Q-31 81 8 81H400M-83 -90V-82Q-83 -53 -54 -53H-33Q13 -53 13 -7V3Q13 37 47 37H400M-160 307V275Q-160 207 -92 207H-48Q-12 207 -12 168Q-12 125 38 125H400M-113 307V291Q-113 250 -72 250H-31Q34 250 34 192Q34 169 62 169H400" stroke-width="8"/>
+        <circle class="pulse" cx="-81" cy="-9" r="13"/>
+        <circle class="pulse" cx="-72" cy="207" r="13"/>
+        <circle class="pulse" cx="260" cy="81" r="13"/>
+        <circle class="pulse" cx="286" cy="169" r="13"/>
+        <use href="#hero"/>
+      </g>
+    </svg>
+  </template>
+
+  <main><h1></h1></main>
   <script>
     const slides = [
-      {
-        title: "Protection that fits your day.",
-        subtitle: "Pause filtering for a moment—or until you are ready to resume.",
-        pill: "Timed protection",
-        images: ["01b-pause-protection.png"]
-      },
-      {
-        title: "Understand every DNS request.",
-        subtitle: "Search, filter, and inspect your query history in seconds.",
-        pill: "Query log",
-        images: ["02-query-log.png"]
-      },
-      {
-        title: "Your data. Your rules.",
-        subtitle: "Control retention, anonymization, and privacy settings from one clear view.",
-        pill: "Privacy controls",
-        images: ["03-privacy.png"]
-      },
-      {
-        title: "See how DNS is really configured.",
-        subtitle: "Inspect resolvers, fallback servers, DNSSEC, cache, and runtime limits.",
-        pill: "DNS diagnostics",
-        images: ["04-dns-diagnostics.png"]
-      },
-      {
-        title: "Block distractions on your schedule.",
-        subtitle: "Choose services, then decide exactly when they should be available.",
-        pill: "Scheduled blocking",
-        images: ["05-blocked-services.png", "05b-blocked-services-schedule.png"]
-      },
-      {
-        title: "Know which upstream performs best.",
-        subtitle: "Compare resolver traffic and response times without leaving the dashboard.",
-        pill: "Upstream insights",
-        images: ["06b-upstream-performance.png"]
-      },
-      {
-        title: "A policy for every device.",
-        subtitle: "Give clients individual ad blocking, parental, and browsing protection.",
-        pill: "Per-client controls",
-        images: ["06-clients.png"]
-      },
-      {
-        title: "Filtering, down to the last rule.",
-        subtitle: "Manage blocklists and local DNS rewrites with fast, focused tools.",
-        pill: "Filters & rewrites",
-        images: ["07-filters.png", "07b-dns-rewrites.png"]
-      }
+      ['dashboard', 'forest', 'Track your\nDNS traffic', 'house'],
+      ['log', 'lilac', 'See what\nwas blocked'],
+      ['servers', 'mint', 'Switch servers\nor see them all'],
+      ['pause', 'apricot', 'Pause filtering\non a timer'],
+      ['clients', 'lilac', 'Set rules for\neach device'],
+      ['filters', 'mint', 'Manage your\nblocklists'],
+      ['services', 'forest', 'Block specific\nservices'],
+      ['privacy', 'apricot', 'Set how long\nto keep logs'],
     ];
-
-    const slideNumber = Math.min(Math.max(Number(new URLSearchParams(location.search).get("slide")) || 1, 1), slides.length);
-    const slide = slides[slideNumber - 1];
-    document.querySelector(".slide").classList.add(`slide-${slideNumber}`);
-    document.getElementById("title").textContent = slide.title;
-    document.getElementById("subtitle").textContent = slide.subtitle;
-    document.getElementById("pill").textContent = slide.pill;
-
-    const status = `<div class="status"><span class="time">10:00</span><span class="camera"></span><span class="icons">⌁ 5G ▮</span></div>`;
-    document.getElementById("devices").innerHTML = slide.images.map((image, index) => {
-      const classes = slide.images.length > 1 ? `device dual ${index === 0 ? "first" : "second"}` : "device";
-      return `<div class="${classes}"><div class="screen">${status}<div class="viewport"><img class="capture" src="../assets/images/play-store/screenshots/raw-2026/${image}" alt=""></div></div></div>`;
-    }).join("");
+    const slide = new URLSearchParams(location.search).get('slide') || '1';
+    const main = document.querySelector('main');
+    const title = main.querySelector('h1');
+    const wide = slide === 'banner' || slide === 'readme';
+    main.append(document.getElementById(wide ? 'wide' : 'phone').content.cloneNode(true));
+    if (wide) {
+      main.className = main.dataset.name = slide;
+      const banner = slide === 'banner';
+      title.textContent = banner ? 'AdGuard\nHome Client' : 'AdGuard Home Client';
+      document.querySelector('#corner').setAttribute('transform', 'translate(0 ' + main.offsetHeight + ') scale(.84 -.84)');
+      document.querySelector('#network').setAttribute('transform', banner ? 'translate(624 120) scale(1.30)' : 'translate(1188 77) scale(1.03)');
+    } else {
+      const [name, palette, text, icon = name] = slides[Number(slide) - 1];
+      main.dataset.name = name;
+      main.className = palette;
+      title.textContent = text;
+      document.querySelector('#icon').setAttribute('href', '#' + icon);
+      main.querySelector('img').src = '../build/store/screens/' + name + '.png';
+    }
   </script>
 </body>
 </html>
