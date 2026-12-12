@@ -1,6 +1,5 @@
 import 'package:adguard_home_client/generated_api/export.dart';
-import 'package:adguard_home_client/main.dart';
-import 'package:adguard_home_client/utils/messages.dart';
+import 'package:adguard_home_client/utils/managed_list.dart';
 import 'package:flutter/material.dart';
 
 class FiltersPage extends StatefulWidget {
@@ -11,19 +10,16 @@ class FiltersPage extends StatefulWidget {
 }
 
 class _FiltersPageState extends State<FiltersPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, ManagedList<FiltersPage> {
   late TabController _tabController;
   FilterStatus? _status;
-  bool _loading = true;
-  String? _error;
-  final Set<String> _updatingUrls = {};
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(_handleTabChanged);
-    _load();
+    load();
   }
 
   @override
@@ -37,158 +33,35 @@ class _FiltersPageState extends State<FiltersPage>
     if (!_tabController.indexIsChanging && mounted) setState(() {});
   }
 
-  Future<void> _load() async {
-    if (!mounted) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final res = await dataSource!.getFilteringStatus();
-      if (!mounted) return;
-      setState(() {
-        _status = res;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
+  @override
+  Future<void> readList() async {
+    _status = await source.getFilteringStatus();
   }
 
-  Future<void> _toggleFilter(
-    Filter filter,
-    bool whitelist,
-    bool newValue,
-  ) async {
-    if (_status == null || _updatingUrls.contains(filter.url)) return;
-
-    // Get current lists
-    final filters = _status!.filters == null
-        ? <Filter>[]
-        : List<Filter>.from(_status!.filters!);
-    final whitelists = _status!.whitelistFilters == null
-        ? <Filter>[]
-        : List<Filter>.from(_status!.whitelistFilters!);
-    final activeList = whitelist ? whitelists : filters;
-
-    final idx = activeList.indexWhere((f) => f.url == filter.url);
-    if (idx == -1) return;
-
-    // Optimistic UI state update
-    final updatedFilter = Filter(
-      id: filter.id,
-      name: filter.name,
-      enabled: newValue,
-      rulesCount: filter.rulesCount,
-      url: filter.url,
-      lastUpdated: filter.lastUpdated,
-    );
-
-    setState(() {
-      _updatingUrls.add(filter.url);
-      activeList[idx] = updatedFilter;
-      _status = FilterStatus(
-        enabled: _status!.enabled,
-        interval: _status!.interval,
-        userRules: _status!.userRules,
-        filters: whitelist ? _status!.filters : activeList,
-        whitelistFilters: whitelist ? activeList : _status!.whitelistFilters,
+  Future<void> _toggleFilter(Filter filter, bool whitelist, bool newValue) =>
+      change(
+        'update filter',
+        () => source.toggleFilter(filter.url, filter.name, newValue, whitelist),
       );
-    });
 
-    try {
-      await dataSource!.toggleFilter(
-        filter.url,
-        filter.name,
-        newValue,
-        whitelist,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      // Revert optimistic update on failure
-      setState(() {
-        activeList[idx] = filter;
-        _status = FilterStatus(
-          enabled: _status!.enabled,
-          interval: _status!.interval,
-          userRules: _status!.userRules,
-          filters: whitelist ? _status!.filters : activeList,
-          whitelistFilters: whitelist ? activeList : _status!.whitelistFilters,
-        );
-      });
-      showMessage(context, 'Failed to update filter: $e', error: true);
-    } finally {
-      if (mounted) setState(() => _updatingUrls.remove(filter.url));
-    }
-  }
+  Future<void> _addFilter(String name, String url, bool whitelist) => change(
+    'add filter',
+    () => source.addFilter(name, url, whitelist),
+    success: 'Filter added successfully',
+  );
 
-  Future<void> _addFilter(String name, String url, bool whitelist) async {
-    try {
-      await dataSource!.addFilter(name, url, whitelist);
-      _load(); // Reload fresh state
-      if (mounted) showMessage(context, 'Filter added successfully');
-    } catch (e) {
-      if (mounted) {
-        showMessage(context, 'Failed to add filter: $e', error: true);
-      }
-    }
-  }
+  Future<void> _removeFilter(Filter filter, bool whitelist) =>
+      change('remove filter', () => source.removeFilter(filter.url, whitelist));
 
-  Future<void> _removeFilter(Filter filter, bool whitelist) async {
-    if (_status == null) return;
-
-    // Get current lists
-    final filters = _status!.filters == null
-        ? <Filter>[]
-        : List<Filter>.from(_status!.filters!);
-    final whitelists = _status!.whitelistFilters == null
-        ? <Filter>[]
-        : List<Filter>.from(_status!.whitelistFilters!);
-    final activeList = whitelist ? whitelists : filters;
-    final previousStatus = _status;
-
-    // Optimistic UI state update
-    setState(() {
-      activeList.removeWhere((f) => f.url == filter.url);
-      _status = FilterStatus(
-        enabled: _status!.enabled,
-        interval: _status!.interval,
-        userRules: _status!.userRules,
-        filters: whitelist ? _status!.filters : activeList,
-        whitelistFilters: whitelist ? activeList : _status!.whitelistFilters,
-      );
-    });
-
-    try {
-      await dataSource!.removeFilter(filter.url, whitelist);
-    } catch (e) {
-      if (!mounted) return;
-      // Revert optimistic update
-      setState(() {
-        _status = previousStatus;
-      });
-      showMessage(context, 'Failed to remove filter: $e', error: true);
-    }
-  }
-
-  Future<void> _refreshFilters() async {
-    showMessage(context, 'Refreshing filter lists…');
-    try {
-      await dataSource!.refreshFilters();
-      _load();
-      if (mounted) showMessage(context, 'Filter lists refreshed');
-    } catch (e) {
-      if (mounted) showMessage(context, 'Refresh failed: $e', error: true);
-    }
-  }
+  Future<void> _refreshFilters() => change(
+    'refresh filter lists',
+    source.refreshFilters,
+    success: 'Filter lists refreshed',
+  );
 
   void _showAddDialog(bool whitelist) {
-    final nameController = TextEditingController();
-    final urlController = TextEditingController();
+    late String name;
+    late String url;
     final formKey = GlobalKey<FormState>();
 
     showDialog<void>(
@@ -205,7 +78,7 @@ class _FiltersPageState extends State<FiltersPage>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextFormField(
-                    controller: nameController,
+                    onSaved: (v) => name = v!.trim(),
                     decoration: const InputDecoration(
                       labelText: 'Filter Name',
                       hintText: 'e.g. My Custom Filter',
@@ -217,7 +90,7 @@ class _FiltersPageState extends State<FiltersPage>
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
-                    controller: urlController,
+                    onSaved: (v) => url = v!.trim(),
                     decoration: const InputDecoration(
                       labelText: 'Filter URL / File Path',
                       hintText: 'e.g. https://example.com/filter.txt',
@@ -239,12 +112,9 @@ class _FiltersPageState extends State<FiltersPage>
             FilledButton(
               onPressed: () {
                 if (formKey.currentState!.validate()) {
+                  formKey.currentState!.save();
                   Navigator.pop(context);
-                  _addFilter(
-                    nameController.text.trim(),
-                    urlController.text.trim(),
-                    whitelist,
-                  );
+                  _addFilter(name, url, whitelist);
                 }
               },
               child: const Text('Add'),
@@ -252,10 +122,7 @@ class _FiltersPageState extends State<FiltersPage>
           ],
         );
       },
-    ).whenComplete(() {
-      nameController.dispose();
-      urlController.dispose();
-    });
+    );
   }
 
   Widget _buildFilterList(List<Filter>? list, bool whitelist, ThemeData theme) {
@@ -313,7 +180,10 @@ class _FiltersPageState extends State<FiltersPage>
                   ),
                 ),
                 const SizedBox(height: 4),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -334,7 +204,6 @@ class _FiltersPageState extends State<FiltersPage>
                       ),
                     ),
                     if (filter.lastUpdated != null) ...[
-                      const SizedBox(width: 8),
                       Text(
                         'Updated: ${_formatDate(filter.lastUpdated!)}',
                         style: TextStyle(
@@ -354,7 +223,7 @@ class _FiltersPageState extends State<FiltersPage>
               children: [
                 Switch(
                   value: filter.enabled,
-                  onChanged: _updatingUrls.contains(filter.url)
+                  onChanged: !canChange
                       ? null
                       : (val) => _toggleFilter(filter, whitelist, val),
                 ),
@@ -363,35 +232,38 @@ class _FiltersPageState extends State<FiltersPage>
                     Icons.delete_outline,
                     color: theme.colorScheme.error,
                   ),
-                  onPressed: () {
-                    showDialog(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        title: const Text('Delete Filter List?'),
-                        content: Text(
-                          'Are you sure you want to remove "${filter.name}"?',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('Cancel'),
-                          ),
-                          FilledButton.tonal(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: theme.colorScheme.errorContainer,
-                              foregroundColor:
-                                  theme.colorScheme.onErrorContainer,
+                  onPressed: !canChange
+                      ? null
+                      : () {
+                          showDialog(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('Delete Filter List?'),
+                              content: Text(
+                                'Are you sure you want to remove "${filter.name}"?',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: const Text('Cancel'),
+                                ),
+                                FilledButton.tonal(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor:
+                                        theme.colorScheme.errorContainer,
+                                    foregroundColor:
+                                        theme.colorScheme.onErrorContainer,
+                                  ),
+                                  onPressed: () {
+                                    Navigator.pop(context);
+                                    _removeFilter(filter, whitelist);
+                                  },
+                                  child: const Text('Delete'),
+                                ),
+                              ],
                             ),
-                            onPressed: () {
-                              Navigator.pop(context);
-                              _removeFilter(filter, whitelist);
-                            },
-                            child: const Text('Delete'),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                          );
+                        },
                 ),
               ],
             ),
@@ -406,7 +278,9 @@ class _FiltersPageState extends State<FiltersPage>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => guard(_page(context));
+
+  Widget _page(BuildContext context) {
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -416,12 +290,12 @@ class _FiltersPageState extends State<FiltersPage>
           IconButton(
             icon: const Icon(Icons.refresh_outlined),
             tooltip: 'Force Reload Rules',
-            onPressed: _refreshFilters,
+            onPressed: canChange ? _refreshFilters : null,
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Reload Status',
-            onPressed: _load,
+            onPressed: busy ? null : load,
           ),
         ],
         bottom: TabBar(
@@ -433,15 +307,17 @@ class _FiltersPageState extends State<FiltersPage>
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddDialog(_tabController.index == 1),
+        onPressed: !canChange
+            ? null
+            : () => _showAddDialog(_tabController.index == 1),
         icon: const Icon(Icons.add),
         label: Text(
           _tabController.index == 1 ? 'Add Whitelist' : 'Add Blocklist',
         ),
       ),
-      body: _loading
+      body: loading
           ? const Center(child: CircularProgressIndicator())
-          : _error != null
+          : error != null
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(24.0),
@@ -455,12 +331,12 @@ class _FiltersPageState extends State<FiltersPage>
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'Failed to load filters: $_error',
+                      'Failed to load filters: $error',
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
                     FilledButton.tonal(
-                      onPressed: _load,
+                      onPressed: busy ? null : load,
                       child: const Text('Retry'),
                     ),
                   ],

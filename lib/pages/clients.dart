@@ -1,7 +1,6 @@
 import 'package:adguard_home_client/generated_api/export.dart';
-import 'package:adguard_home_client/main.dart';
 import 'package:adguard_home_client/pages/client_edit.dart';
-import 'package:adguard_home_client/utils/messages.dart';
+import 'package:adguard_home_client/utils/managed_list.dart';
 import 'package:flutter/material.dart';
 
 class ClientsPage extends StatefulWidget {
@@ -11,68 +10,42 @@ class ClientsPage extends StatefulWidget {
   State<ClientsPage> createState() => _ClientsPageState();
 }
 
-class _ClientsPageState extends State<ClientsPage> {
+class _ClientsPageState extends State<ClientsPage>
+    with ManagedList<ClientsPage> {
   Clients? _clientsData;
-  bool _loading = true;
-  String? _error;
+  final _search = TextEditingController();
   String _searchQuery = '';
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    if (!mounted) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final data = await dataSource!.getClients();
-      if (!mounted) return;
-      setState(() {
-        _clientsData = data;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
-  }
-
-  Future<void> _deleteClient(Client client) async {
-    if (_clientsData == null || client.name == null) return;
-    final name = client.name!;
-    final previousList = List<Client>.from(_clientsData!.clients ?? const []);
-
-    // Optimistic UI update
-    setState(() {
-      _clientsData!.clients?.removeWhere((c) => c.name == name);
-    });
-
-    try {
-      await dataSource!.deleteClient(name);
-      if (mounted) showMessage(context, 'Client "$name" deleted');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _clientsData = Clients(
-          clients: previousList,
-          autoClients: _clientsData!.autoClients,
-          supportedTags: _clientsData!.supportedTags,
-        );
-      });
-      showMessage(context, 'Failed to delete client: $e', error: true);
-    }
+    load();
   }
 
   @override
-  Widget build(BuildContext context) {
+  Future<void> readList() async {
+    _clientsData = await source.getClients();
+  }
+
+  Future<void> _deleteClient(Client client) async {
+    final name = client.name;
+    if (name == null) return;
+    await change(
+      'delete client',
+      () => source.deleteClient(name),
+      success: 'Client "$name" deleted',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => guard(_page(context));
+
+  Widget _page(BuildContext context) {
     final theme = Theme.of(context);
     final configured = _clientsData?.clients;
     final filtered = configured?.where((c) {
@@ -86,20 +59,26 @@ class _ClientsPageState extends State<ClientsPage> {
       appBar: AppBar(
         title: const Text('Clients'),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: busy ? null : load,
+          ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final added = await Navigator.push<bool>(
-            context,
-            MaterialPageRoute(
-              builder: (context) =>
-                  ClientEditPage(supportedTags: _clientsData?.supportedTags),
-            ),
-          );
-          if (added == true) _load();
-        },
+        onPressed: !canChange
+            ? null
+            : () async {
+                final added = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => ClientEditPage(
+                      supportedTags: _clientsData?.supportedTags,
+                    ),
+                  ),
+                );
+                if (added == true) load();
+              },
         icon: const Icon(Icons.add),
         label: const Text('Add Client'),
       ),
@@ -109,13 +88,17 @@ class _ClientsPageState extends State<ClientsPage> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: TextField(
+              controller: _search,
               decoration: InputDecoration(
                 hintText: 'Search clients by name or ID...',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchQuery.isNotEmpty
                     ? IconButton(
                         icon: const Icon(Icons.clear),
-                        onPressed: () => setState(() => _searchQuery = ''),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _searchQuery = '');
+                        },
                       )
                     : null,
                 filled: true,
@@ -132,9 +115,9 @@ class _ClientsPageState extends State<ClientsPage> {
             ),
           ),
           Expanded(
-            child: _loading
+            child: loading
                 ? const Center(child: CircularProgressIndicator())
-                : _error != null
+                : error != null
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24.0),
@@ -148,12 +131,12 @@ class _ClientsPageState extends State<ClientsPage> {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'Failed to load: $_error',
+                            'Failed to load: $error',
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 16),
                           FilledButton.tonal(
-                            onPressed: _load,
+                            onPressed: busy ? null : load,
                             child: const Text('Retry'),
                           ),
                         ],
@@ -193,18 +176,21 @@ class _ClientsPageState extends State<ClientsPage> {
                         margin: const EdgeInsets.only(bottom: 8),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(12),
-                          onTap: () async {
-                            final updated = await Navigator.push<bool>(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => ClientEditPage(
-                                  client: client,
-                                  supportedTags: _clientsData?.supportedTags,
-                                ),
-                              ),
-                            );
-                            if (updated == true) _load();
-                          },
+                          onTap: !canChange
+                              ? null
+                              : () async {
+                                  final updated = await Navigator.push<bool>(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (context) => ClientEditPage(
+                                        client: client,
+                                        supportedTags:
+                                            _clientsData?.supportedTags,
+                                      ),
+                                    ),
+                                  );
+                                  if (updated == true) load();
+                                },
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
@@ -230,22 +216,24 @@ class _ClientsPageState extends State<ClientsPage> {
                                         color: theme.colorScheme.primary,
                                         size: 20,
                                       ),
-                                      onPressed: () async {
-                                        final updated =
-                                            await Navigator.push<bool>(
-                                              context,
-                                              MaterialPageRoute(
-                                                builder: (context) =>
-                                                    ClientEditPage(
-                                                      client: client,
-                                                      supportedTags:
-                                                          _clientsData
-                                                              ?.supportedTags,
+                                      onPressed: !canChange
+                                          ? null
+                                          : () async {
+                                              final updated =
+                                                  await Navigator.push<bool>(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (context) =>
+                                                          ClientEditPage(
+                                                            client: client,
+                                                            supportedTags:
+                                                                _clientsData
+                                                                    ?.supportedTags,
+                                                          ),
                                                     ),
-                                              ),
-                                            );
-                                        if (updated == true) _load();
-                                      },
+                                                  );
+                                              if (updated == true) load();
+                                            },
                                     ),
                                     IconButton(
                                       icon: Icon(
@@ -253,39 +241,49 @@ class _ClientsPageState extends State<ClientsPage> {
                                         color: theme.colorScheme.error,
                                         size: 20,
                                       ),
-                                      onPressed: () {
-                                        showDialog(
-                                          context: context,
-                                          builder: (context) => AlertDialog(
-                                            title: const Text('Delete Client?'),
-                                            content: Text(
-                                              'Are you sure you want to delete client "${client.name}"?',
-                                            ),
-                                            actions: [
-                                              TextButton(
-                                                onPressed: () =>
-                                                    Navigator.pop(context),
-                                                child: const Text('Cancel'),
-                                              ),
-                                              FilledButton.tonal(
-                                                style: FilledButton.styleFrom(
-                                                  backgroundColor: theme
-                                                      .colorScheme
-                                                      .errorContainer,
-                                                  foregroundColor: theme
-                                                      .colorScheme
-                                                      .onErrorContainer,
+                                      onPressed: !canChange
+                                          ? null
+                                          : () {
+                                              showDialog(
+                                                context: context,
+                                                builder: (context) => AlertDialog(
+                                                  title: const Text(
+                                                    'Delete Client?',
+                                                  ),
+                                                  content: Text(
+                                                    'Are you sure you want to delete client "${client.name}"?',
+                                                  ),
+                                                  actions: [
+                                                    TextButton(
+                                                      onPressed: () =>
+                                                          Navigator.pop(
+                                                            context,
+                                                          ),
+                                                      child: const Text(
+                                                        'Cancel',
+                                                      ),
+                                                    ),
+                                                    FilledButton.tonal(
+                                                      style: FilledButton.styleFrom(
+                                                        backgroundColor: theme
+                                                            .colorScheme
+                                                            .errorContainer,
+                                                        foregroundColor: theme
+                                                            .colorScheme
+                                                            .onErrorContainer,
+                                                      ),
+                                                      onPressed: () {
+                                                        Navigator.pop(context);
+                                                        _deleteClient(client);
+                                                      },
+                                                      child: const Text(
+                                                        'Delete',
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                onPressed: () {
-                                                  Navigator.pop(context);
-                                                  _deleteClient(client);
-                                                },
-                                                child: const Text('Delete'),
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                      },
+                                              );
+                                            },
                                     ),
                                   ],
                                 ),

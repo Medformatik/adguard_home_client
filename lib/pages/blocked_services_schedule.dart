@@ -52,7 +52,35 @@ class _BlockedServicesSchedulePageState
 
   Future<void> _pickTime(_DaySetting day, {required bool start}) async {
     final current = start ? day.startMinutes : day.endMinutes;
-    final normalized = current == 24 * 60 ? 23 * 60 + 59 : current;
+    if (!start) {
+      final midnight = await showModalBottomSheet<bool>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.schedule),
+                title: const Text('Choose end time'),
+                onTap: () => Navigator.pop(context, false),
+              ),
+              ListTile(
+                leading: const Icon(Icons.nights_stay_outlined),
+                title: const Text('End of day (24:00)'),
+                onTap: () => Navigator.pop(context, true),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || midnight == null) return;
+      if (midnight) {
+        setState(() => day.endMinutes = 24 * 60);
+        return;
+      }
+    }
+    final normalized = current % (24 * 60);
     final value = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(
@@ -60,8 +88,10 @@ class _BlockedServicesSchedulePageState
         minute: normalized.remainder(60),
       ),
     );
-    if (value == null) return;
-    final minutes = value.hour * 60 + value.minute;
+    if (!mounted || value == null) return;
+    final minutes = !start && value.hour == 0 && value.minute == 0
+        ? 24 * 60
+        : value.hour * 60 + value.minute;
     if (start && minutes >= day.endMinutes ||
         !start && minutes <= day.startMinutes) {
       if (mounted) {

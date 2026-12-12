@@ -1,6 +1,5 @@
 import 'package:adguard_home_client/generated_api/export.dart';
-import 'package:adguard_home_client/main.dart';
-import 'package:adguard_home_client/utils/messages.dart';
+import 'package:adguard_home_client/utils/managed_list.dart';
 import 'package:flutter/material.dart';
 
 class DnsRewritesPage extends StatefulWidget {
@@ -10,115 +9,51 @@ class DnsRewritesPage extends StatefulWidget {
   State<DnsRewritesPage> createState() => _DnsRewritesPageState();
 }
 
-class _DnsRewritesPageState extends State<DnsRewritesPage> {
+class _DnsRewritesPageState extends State<DnsRewritesPage>
+    with ManagedList<DnsRewritesPage> {
   List<RewriteEntry>? _rewrites;
+  final _search = TextEditingController();
   String _searchQuery = '';
-  bool _loading = true;
-  String? _error;
-  final Set<String> _updating = {};
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
-    _load();
+    load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final list = await dataSource!.getRewrites();
-      if (!mounted) return;
-      setState(() {
-        _rewrites = list;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
+  @override
+  Future<void> readList() async {
+    _rewrites = await source.getRewrites();
   }
 
-  Future<void> _addRewrite(String domain, String answer) async {
-    if (_rewrites == null) return;
-    final newEntry = RewriteEntry(
-      domain: domain,
-      answer: answer,
-      enabled: true,
-    );
+  Future<void> _addRewrite(String domain, String answer) =>
+      change('add rewrite', () => source.addRewrite(domain, answer));
 
-    // Optimistic UI update
-    setState(() {
-      _rewrites!.insert(0, newEntry);
-    });
+  Future<void> _deleteRewrite(RewriteEntry entry) => change(
+    'delete rewrite',
+    () => source.deleteRewrite(entry.domain!, entry.answer!),
+  );
 
-    try {
-      await dataSource!.addRewrite(domain, answer);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _rewrites!.remove(newEntry);
-      });
-      showMessage(context, 'Failed to add rewrite: $e', error: true);
-    }
-  }
-
-  Future<void> _deleteRewrite(RewriteEntry entry) async {
-    if (_rewrites == null) return;
-    final domain = entry.domain ?? '';
-    final answer = entry.answer ?? '';
-    final previousList = List<RewriteEntry>.from(_rewrites!);
-
-    // Optimistic UI update
-    setState(() {
-      _rewrites!.remove(entry);
-    });
-
-    try {
-      await dataSource!.deleteRewrite(domain, answer);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _rewrites = previousList;
-      });
-      showMessage(context, 'Failed to delete rewrite: $e', error: true);
-    }
-  }
-
-  Future<void> _setEnabled(RewriteEntry entry, bool enabled) async {
-    if (_rewrites == null) return;
-    final key = '${entry.domain}\u0000${entry.answer}';
-    if (_updating.contains(key)) return;
-    final index = _rewrites!.indexOf(entry);
-    if (index == -1) return;
-    final updated = RewriteEntry(
-      domain: entry.domain,
-      answer: entry.answer,
-      enabled: enabled,
-    );
-    setState(() {
-      _updating.add(key);
-      _rewrites![index] = updated;
-    });
-    try {
-      await dataSource!.updateRewrite(entry, updated);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _rewrites![index] = entry);
-      showMessage(context, 'Failed to update rewrite: $e', error: true);
-    } finally {
-      if (mounted) setState(() => _updating.remove(key));
-    }
-  }
+  Future<void> _setEnabled(RewriteEntry entry, bool enabled) => change(
+    'update rewrite',
+    () => source.updateRewrite(
+      entry,
+      RewriteEntry(
+        domain: entry.domain,
+        answer: entry.answer,
+        enabled: enabled,
+      ),
+    ),
+  );
 
   void _showAddDialog() {
-    final domainController = TextEditingController();
-    final answerController = TextEditingController();
+    late String domain;
+    late String answer;
     final formKey = GlobalKey<FormState>();
 
     showDialog<void>(
@@ -133,7 +68,7 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextFormField(
-                    controller: domainController,
+                    onSaved: (v) => domain = v!.trim(),
                     decoration: const InputDecoration(
                       labelText: 'Domain Name',
                       hintText: 'e.g. router.lan or *.local.dev',
@@ -145,7 +80,7 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
-                    controller: answerController,
+                    onSaved: (v) => answer = v!.trim(),
                     decoration: const InputDecoration(
                       labelText: 'IP Address / CNAME',
                       hintText: 'e.g. 192.168.1.1 or nas.local',
@@ -167,11 +102,9 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
             FilledButton(
               onPressed: () {
                 if (formKey.currentState!.validate()) {
+                  formKey.currentState!.save();
                   Navigator.pop(context);
-                  _addRewrite(
-                    domainController.text.trim(),
-                    answerController.text.trim(),
-                  );
+                  _addRewrite(domain, answer);
                 }
               },
               child: const Text('Add'),
@@ -179,10 +112,7 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
           ],
         );
       },
-    ).whenComplete(() {
-      domainController.dispose();
-      answerController.dispose();
-    });
+    );
   }
 
   Future<void> _confirmDelete(RewriteEntry entry) async {
@@ -208,7 +138,9 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => guard(_page(context));
+
+  Widget _page(BuildContext context) {
     final theme = Theme.of(context);
     final filtered = _rewrites?.where((e) {
       final domain = (e.domain ?? '').toLowerCase();
@@ -221,11 +153,14 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
       appBar: AppBar(
         title: const Text('DNS Rewrites'),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: busy ? null : load,
+          ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showAddDialog,
+        onPressed: canChange ? _showAddDialog : null,
         icon: const Icon(Icons.add),
         label: const Text('Add Rule'),
       ),
@@ -235,13 +170,17 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: TextField(
+              controller: _search,
               decoration: InputDecoration(
                 hintText: 'Search rules...',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchQuery.isNotEmpty
                     ? IconButton(
                         icon: const Icon(Icons.clear),
-                        onPressed: () => setState(() => _searchQuery = ''),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _searchQuery = '');
+                        },
                       )
                     : null,
                 filled: true,
@@ -258,9 +197,9 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
             ),
           ),
           Expanded(
-            child: _loading
+            child: loading
                 ? const Center(child: CircularProgressIndicator())
-                : _error != null
+                : error != null
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24.0),
@@ -274,12 +213,12 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'Failed to load: $_error',
+                            'Failed to load: $error',
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 16),
                           FilledButton.tonal(
-                            onPressed: _load,
+                            onPressed: busy ? null : load,
                             child: const Text('Retry'),
                           ),
                         ],
@@ -315,7 +254,6 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
                     itemCount: filtered.length,
                     itemBuilder: (context, index) {
                       final entry = filtered[index];
-                      final updateKey = '${entry.domain}\u0000${entry.answer}';
                       return Card.filled(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
@@ -352,14 +290,16 @@ class _DnsRewritesPageState extends State<DnsRewritesPage> {
                             children: [
                               Switch(
                                 value: entry.enabled,
-                                onChanged: _updating.contains(updateKey)
+                                onChanged: !canChange
                                     ? null
                                     : (value) => _setEnabled(entry, value),
                               ),
                               IconButton(
                                 icon: const Icon(Icons.delete_outline),
                                 tooltip: 'Delete rewrite',
-                                onPressed: () => _confirmDelete(entry),
+                                onPressed: canChange
+                                    ? () => _confirmDelete(entry)
+                                    : null,
                               ),
                             ],
                           ),
