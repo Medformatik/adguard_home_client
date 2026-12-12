@@ -11,7 +11,9 @@ AdGuardHome? adGuardHome;
 
 /// Active live data source — wraps a single instance or fans out across all
 /// configured ones in unified mode.
-DataSource? dataSource;
+final activeSource = ValueNotifier<DataSource?>(null);
+DataSource? get dataSource => activeSource.value;
+set dataSource(DataSource? value) => activeSource.value = value;
 
 /// Shared protection state — both the AppBar toggle and the protections card listen to it.
 final ValueNotifier<ToggleState> protectionStatus = ValueNotifier(
@@ -39,12 +41,12 @@ void main() async {
 
   loadThemeMode();
 
-  await Instances.migrateLegacy();
-
-  if (Instances.getActiveId() != null) {
-    await initAdGuardHome();
-    activeInstanceName.value = activeLabelFor(Instances.getActiveId());
+  try {
+    await Instances.migrateLegacy();
+  } catch (_) {
+    debugPrint('Could not finish instance migration. Will retry at launch.');
   }
+  await initAdGuardHome();
 
   runApp(const AdGuardHomeClientApp());
 }

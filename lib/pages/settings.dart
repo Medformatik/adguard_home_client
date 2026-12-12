@@ -1,3 +1,4 @@
+import 'package:adguard_home_client/interface/adguardhome.dart';
 import 'package:adguard_home_client/main.dart';
 import 'package:adguard_home_client/pages/blocked_services.dart';
 import 'package:adguard_home_client/pages/custom_rules.dart';
@@ -27,16 +28,14 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _refreshFromStorage() {
     _instances = Instances.list();
-    _activeId = Instances.getActiveId();
+    _activeId = instanceConfigured ? Instances.getActiveId() : null;
   }
 
   Future<void> _switchTo(String id) async {
     final ok = await initAdGuardHome(switchTo: id);
     if (!mounted) return;
     if (ok) {
-      activeInstanceName.value = activeLabelFor(id);
-      protectionStatus.value = ToggleState.loading;
-      Navigator.pushNamedAndRemoveUntil(context, '/', (_) => false);
+      Navigator.popUntil(context, (route) => route.isFirst);
     } else {
       showMessage(
         context,
@@ -48,15 +47,11 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _editInstance(Instance instance) async {
-    await Navigator.of(context).push<void>(
+    await Navigator.of(context).push<String?>(
       MaterialPageRoute(builder: (_) => InstanceEditPage(id: instance.id)),
     );
     if (!mounted) return;
     setState(_refreshFromStorage);
-    if (instance.id == _activeId || _activeId == Instances.unifiedId) {
-      await initAdGuardHome();
-      if (mounted) activeInstanceName.value = activeLabelFor(_activeId);
-    }
   }
 
   Future<void> _addInstance() async {
@@ -65,7 +60,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (!mounted) return;
     setState(_refreshFromStorage);
-    if (newId != null) await _switchTo(newId);
+    if (newId != null) Navigator.popUntil(context, (route) => route.isFirst);
   }
 
   Future<void> _confirmDelete(Instance instance) async {
@@ -93,18 +88,10 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
     if (confirm != true) return;
-    await Instances.delete(instance.id);
+    final ok = await deleteInstance(instance.id);
     if (!mounted) return;
+    if (!ok) showMessage(context, 'Could not delete instance.', error: true);
     setState(_refreshFromStorage);
-    final newActive = Instances.getActiveId();
-    if (newActive != null) {
-      await initAdGuardHome();
-      if (mounted) activeInstanceName.value = activeLabelFor(newActive);
-    } else {
-      adGuardHome = null;
-      dataSource = null;
-      activeInstanceName.value = null;
-    }
   }
 
   Widget _instanceTile(Instance instance) {
@@ -119,9 +106,7 @@ class _SettingsPageState extends State<SettingsPage> {
         instance.name.isEmpty ? '(unnamed)' : instance.name,
         style: const TextStyle(fontWeight: FontWeight.bold),
       ),
-      subtitle: Text(
-        '${instance.tls ? 'https' : 'http'}://${instance.host}:${instance.port}',
-      ),
+      subtitle: Text(instance.address),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -261,8 +246,20 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: connectionBusy,
+      builder: (context, busy, child) => PopScope(
+        canPop: !busy,
+        child: AbsorbPointer(absorbing: busy, child: child),
+      ),
+      child: _settings(context),
+    );
+  }
+
+  Widget _settings(BuildContext context) {
     final theme = Theme.of(context);
-    final managementEnabled = _activeId != Instances.unifiedId;
+    final managementEnabled =
+        _activeId != null && dataSource is SingleDataSource;
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       floatingActionButton: FloatingActionButton.extended(
@@ -539,7 +536,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                   ),
-                  if (!managementEnabled) ...[
+                  if (_activeId == Instances.unifiedId) ...[
                     const SizedBox(height: 8),
                     const ListTile(
                       leading: Icon(Icons.info_outline),
@@ -652,6 +649,7 @@ class _InstanceEditPageState extends State<InstanceEditPage> {
   late bool _verifySsl;
   late String _username;
   String? _password;
+  bool _readFailed = false;
   bool _saving = false;
 
   bool get _isNew => widget.id == null;
@@ -667,15 +665,23 @@ class _InstanceEditPageState extends State<InstanceEditPage> {
     _verifySsl = existing?.verifySsl ?? true;
     _username = existing?.username ?? '';
     if (existing != null) {
-      Instances.getPassword(existing.id).then((value) {
-        if (mounted) setState(() => _password = value);
-      });
+      _loadPassword(existing.id);
     } else {
       _password = '';
     }
   }
 
+  Future<void> _loadPassword(String id) async {
+    try {
+      final password = await Instances.getPassword(id);
+      if (mounted) setState(() => _password = password ?? '');
+    } catch (_) {
+      if (mounted) setState(() => _readFailed = true);
+    }
+  }
+
   Future<void> _save() async {
+    if (_saving || _password == null) return;
     final form = _formKey.currentState;
     if (form == null || !form.validate()) return;
     form.save();
@@ -692,10 +698,17 @@ class _InstanceEditPageState extends State<InstanceEditPage> {
         verifySsl: _verifySsl,
         username: _username,
       );
-      await Instances.save(instance);
-      await Instances.setPassword(id, _password ?? '');
+      final ok = await saveInstance(instance, _password!, isNew: _isNew);
       if (!mounted) return;
-      Navigator.pop(context, _isNew ? id : null);
+      if (ok) {
+        Navigator.pop(context, id);
+      } else {
+        showMessage(
+          context,
+          'Could not connect or save this instance. Check the address, credentials and device storage.',
+          error: true,
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -703,6 +716,13 @@ class _InstanceEditPageState extends State<InstanceEditPage> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saving,
+      child: AbsorbPointer(absorbing: _saving, child: _editor(context)),
+    );
+  }
+
+  Widget _editor(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(_isNew ? 'Add instance' : 'Edit instance')),
       body: SafeArea(
@@ -739,9 +759,9 @@ class _InstanceEditPageState extends State<InstanceEditPage> {
                       initialValue: _host,
                       autocorrect: false,
                       keyboardType: TextInputType.url,
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Host is required.'
-                          : null,
+                      validator: (v) => AdGuardHome.validHost(v?.trim() ?? '')
+                          ? null
+                          : 'Enter an IP address or hostname without a port.',
                       onSaved: (v) => _host = (v ?? '').trim(),
                     ),
                     TextFormField(
@@ -803,7 +823,15 @@ class _InstanceEditPageState extends State<InstanceEditPage> {
                           : null,
                       onSaved: (v) => _username = v ?? '',
                     ),
-                    if (_password == null)
+                    if (_readFailed)
+                      TextButton(
+                        onPressed: () {
+                          setState(() => _readFailed = false);
+                          _loadPassword(widget.id!);
+                        },
+                        child: const Text('Could not read password. Retry'),
+                      )
+                    else if (_password == null)
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 8),
                         child: LinearProgressIndicator(),
@@ -827,7 +855,7 @@ class _InstanceEditPageState extends State<InstanceEditPage> {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: _saving ? null : _save,
+                        onPressed: _saving || _password == null ? null : _save,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 12),
                           child: _saving

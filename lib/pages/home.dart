@@ -11,11 +11,28 @@ import 'package:adguard_home_client/widgets/statistics_card.dart';
 import 'package:adguard_home_client/widgets/statistics_table_card.dart';
 import 'package:flutter/material.dart';
 
-class HomePage extends StatefulWidget {
+class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
   @override
-  State<HomePage> createState() => _HomePageState();
+  Widget build(BuildContext context) => ValueListenableBuilder<DataSource?>(
+    valueListenable: activeSource,
+    builder: (context, source, _) => source == null
+        ? const SettingsPage()
+        : ValueListenableBuilder<bool>(
+            valueListenable: connectionBusy,
+            builder: (context, busy, child) =>
+                AbsorbPointer(absorbing: busy, child: child),
+            child: _Dashboard(key: ObjectKey(source), source: source),
+          ),
+  );
+}
+
+class _Dashboard extends StatefulWidget {
+  const _Dashboard({super.key, required this.source});
+  final DataSource source;
+  @override
+  State<_Dashboard> createState() => _HomePageState();
 }
 
 class _SwitcherResult {
@@ -26,32 +43,22 @@ class _SwitcherResult {
   factory _SwitcherResult.switchTo(String id) => _SwitcherResult._(false, id);
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<_Dashboard> {
   Future<StatsSnapshot>? _snapshot;
-  StatsSnapshot? _lastSnapshot;
   Future<String?>? _version;
   final _protectionsKey = GlobalKey<_ProtectionsCardState>();
 
   @override
   void initState() {
     super.initState();
-    if (instanceConfigured) {
-      _load();
-    }
+    _load();
   }
 
   void _load() {
-    final ds = dataSource!;
+    final ds = widget.source;
     ds.invalidateStats();
-    final fut = ds.snapshot();
-    _snapshot = fut;
+    _snapshot = ds.snapshot();
     _version = ds.version();
-    fut
-        .then((snap) {
-          if (!mounted) return;
-          setState(() => _lastSnapshot = snap);
-        })
-        .catchError((_) {});
   }
 
   Future<void> _showInstanceSwitcher(BuildContext context) async {
@@ -112,8 +119,7 @@ class _HomePageState extends State<HomePage> {
                             isActive: isActive,
                             icon: null,
                             title: i.name.isEmpty ? '(unnamed)' : i.name,
-                            subtitle:
-                                '${i.tls ? 'https' : 'http'}://${i.host}:${i.port}',
+                            subtitle: i.address,
                             onTap: () {
                               Navigator.pop(
                                 context,
@@ -152,12 +158,7 @@ class _HomePageState extends State<HomePage> {
     if (result.switchToId != null) {
       final ok = await initAdGuardHome(switchTo: result.switchToId);
       if (!mounted) return;
-      if (ok) {
-        activeInstanceName.value = activeLabelFor(result.switchToId);
-        protectionStatus.value = ToggleState.loading;
-        setState(_load);
-        _protectionsKey.currentState?.reload();
-      } else {
+      if (!ok) {
         showMessage(
           this.context,
           'Could not connect to "${activeLabelFor(result.switchToId) ?? "instance"}"',
@@ -204,8 +205,6 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!instanceConfigured) return const SettingsPage();
-
     return Scaffold(
       appBar: AppBar(
         title: InkWell(
@@ -264,7 +263,7 @@ class _HomePageState extends State<HomePage> {
           child: FutureBuilder<StatsSnapshot>(
             future: _snapshot,
             builder: (context, asyncSnap) {
-              final data = asyncSnap.data ?? _lastSnapshot;
+              final data = asyncSnap.data;
               if (data != null) {
                 return _scrollable(
                   _StatsBody(snapshot: data, protectionsKey: _protectionsKey),
