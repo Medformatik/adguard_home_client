@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/images/play-store/screenshots/phone/01-dashboard.png" width="32%" alt="Dashboard with protection switches, a DNS traffic chart and the number of blocked requests" />
+  <img src="assets/images/play-store/screenshots/phone/01-dashboard.png" width="32%" alt="Dashboard with protection switches and a chart of DNS queries over 90 days" />
   <img src="assets/images/play-store/screenshots/phone/02-log.png" width="32%" alt="Query log in dark mode showing allowed and blocked domains with their client addresses" />
   <img src="assets/images/play-store/screenshots/phone/03-servers.png" width="32%" alt="Server switcher with Home, Office, Studio and the combined Unified view" />
 </p>

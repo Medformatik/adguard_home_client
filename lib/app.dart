@@ -52,9 +52,8 @@ class AdGuardHomeClientApp extends StatelessWidget {
 
   ColorScheme _fallbackScheme({required Brightness brightness}) {
     return ColorScheme.fromSeed(
-      seedColor: const Color(0xFF6750A4),
+      seedColor: const Color(0xFF42678A),
       brightness: brightness,
-      dynamicSchemeVariant: DynamicSchemeVariant.expressive,
     );
   }
 

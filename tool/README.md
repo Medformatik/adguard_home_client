@@ -19,7 +19,9 @@ npm install --prefix build/store --no-save --ignore-scripts playwright-core@1.66
 node tool/render_store.cjs
 ```
 
-[The capture test](capture_store.dart) renders the app’s Android widgets with in-memory demo data, fixed query times and the built-in light and dark themes. It uses Flutter’s bundled fonts. It needs no emulator, server or credentials. The last three 10-inch views use larger Android text.
+[The capture test](capture_store.dart) renders the app’s Android widgets with in-memory demo data, fixed query times and Flutter’s bundled fonts. It needs no emulator, server or credentials. It disables Android dynamic colors so the screenshots use the [app’s fallback Material seed](../lib/app.dart) in both light and dark mode. The last three 10-inch views use larger Android text.
+
+The phone captures leave 24 pixels above the toolbar for the rounded frame. If you change the corner radius, check the toolbar buttons and the bottom row on every phone slide. Adjust the capture density to fit complete rows.
 
 [The HTML template](play_store_screenshots.html) contains the headlines, colors and SVG illustrations. Open it locally after the first three commands. Append `?slide=2` through `?slide=8`, `?slide=banner` or `?slide=readme` to preview a different image. The display face is [Outfit](https://fontsource.org/fonts/outfit) under the SIL Open Font License.
 
@@ -31,7 +33,7 @@ For the feature graphic, use “AdGuard Home Client with a shield protecting a h
 
 | Phone | Description |
 | --- | --- |
-| 01 | Dashboard with protection switches, DNS traffic over 90 days and a count of blocked requests. |
+| 01 | Dashboard with protection switches and a chart of DNS queries over 90 days. |
 | 02 | Query log in dark mode with allowed and blocked domains, client addresses and response times. |
 | 03 | Server switcher listing Home, Office, Studio and the combined Unified view. |
 | 04 | Pause protection for 30 seconds, 5 minutes, 15 minutes, an hour or until manually resumed. |

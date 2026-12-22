@@ -67,17 +67,19 @@ void main() {
     expect(dashboardColors(tester).surface, const Color(0xff1b1b1b));
   });
 
-  testWidgets('devices without a palette keep the expressive fallback', (
+  testWidgets('devices without a palette use the blue fallback', (
     tester,
   ) async {
     await tester.pumpWidget(const AdGuardHomeClientApp());
     await tester.pumpAndSettle();
-    expect(dashboardColors(tester).primary, const Color(0xff006b5a));
+    expect(dashboardColors(tester).primary, const Color(0xff30628c));
+    expect(dashboardColors(tester).surface, const Color(0xfff7f9ff));
 
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await tester.pumpAndSettle();
-    expect(dashboardColors(tester).primary, const Color(0xff79d7c0));
+    expect(dashboardColors(tester).primary, const Color(0xff9ccbfb));
+    expect(dashboardColors(tester).surface, const Color(0xff101418));
   });
 
   testWidgets('screenshot mode ignores an available system palette', (
@@ -88,6 +90,6 @@ void main() {
       const AdGuardHomeClientApp(useDynamicColors: false),
     );
     await tester.pumpAndSettle();
-    expect(dashboardColors(tester).primary, const Color(0xff006b5a));
+    expect(dashboardColors(tester).primary, const Color(0xff30628c));
   });
 }
