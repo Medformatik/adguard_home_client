@@ -123,7 +123,7 @@ void main() {
       ('tablet-10', const Size(1566, 2784)),
     ]) {
       tester.view.physicalSize = size;
-      await prepare(ThemeMode.light, 2);
+      await prepare(ThemeMode.light, device == 'tablet-10' ? 1.985 : 2);
       await capture('$device-01-dashboard', 'DNS Queries');
       if (device == 'tablet-10') {
         tester.platformDispatcher.textScaleFactorTestValue = 1.45;
@@ -160,15 +160,22 @@ void main() {
 
     tester.platformDispatcher.clearTextScaleFactorTestValue();
     tester.view.physicalSize = const Size(900, 1530);
-    await prepare(ThemeMode.light, 2.12);
+    // Keep the toolbar below the rounded corners of the phone artwork.
+    tester.view.padding = const FakeViewPadding(top: 24);
+    // Fit complete lists in the phone gallery after capturing the full tablet lists.
+    entries.removeRange(7, entries.length);
+    final services = await client.blockedServices.getAvailableServices();
+    services.removeRange(7, services.length);
+
+    await prepare(ThemeMode.light, 2.36);
     await capture('dashboard', 'DNS Queries');
-    await prepare(ThemeMode.dark, 2.21);
+    await prepare(ThemeMode.dark, 2.145);
     navigator.pushNamed('/querylog');
     await capture('log', 'doubleclick.net');
-    await prepare(ThemeMode.light, 2.095);
+    await prepare(ThemeMode.light, 2.06);
     await tester.tap(find.text('Home'));
     await capture('servers', 'Unified');
-    await prepare(ThemeMode.dark, 2.175);
+    await prepare(ThemeMode.dark, 2.14);
     await tester.tap(find.byIcon(Icons.timer_outlined));
     await capture('pause', '15 minutes');
     await prepare(ThemeMode.light, 2.25);
@@ -178,12 +185,12 @@ void main() {
     await prepare(ThemeMode.dark, 2.5);
     navigator.pushNamed('/filters');
     await capture('filters', 'Blocklists');
-    await prepare(ThemeMode.light, 2.24);
+    await prepare(ThemeMode.light, 2.17);
     navigator.push(
       MaterialPageRoute<void>(builder: (_) => const BlockedServicesPage()),
     );
     await capture('services', 'Instagram');
-    await prepare(ThemeMode.dark, 2.2);
+    await prepare(ThemeMode.dark, 1.885);
     navigator.pushNamed('/privacy');
     await capture('privacy', 'Record queries');
   });

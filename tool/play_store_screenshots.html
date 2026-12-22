@@ -24,9 +24,10 @@
       color: var(--ink);
       font-family: Outfit, sans-serif;
     }
-    .lilac { --paper: #dbd3ff; --ink: #291d53; --cable: #c1b2f6; --signal: #9973e8 }
-    .mint { --paper: #a4f5d2; --ink: #073f38; --cable: #79deb9; --signal: #1aad8e }
-    .apricot { --paper: #ffdaae; --ink: #502930; --cable: #ffc088; --signal: #fb8e5c }
+    .navy { --paper: #1c3854; --ink: #f4f9ff; --cable: #315370; --signal: #86c3eb }
+    .sky { --paper: #cbdef3; --ink: #16364f; --cable: #abc9e5; --signal: #73a4cd }
+    .slate { --paper: #385471; --ink: #f5faff; --cable: #51708d; --signal: #a4cbee }
+    .mist { --paper: #dce5eb; --ink: #233a4c; --cable: #c1d1dd; --signal: #88adc7 }
     h1 {
       position: absolute;
       left: 86px;
@@ -46,7 +47,7 @@
       position: absolute;
       top: 322px;
       left: 90px;
-      border-radius: 58px;
+      border-radius: 24px;
       box-shadow: 0 0 0 8px #ffffff42, 0 26px 52px #0f17342b, 0 5px 12px #0f17341c;
     }
     svg { display: block }
@@ -103,7 +104,7 @@
       <g id="servers" class="art">
         <use href="#server" y="45"/>
         <use href="#server" y="102"/>
-        <path d="M42 25H148L133 10M148 25 133 40M158 177H52L67 192M52 177 67 162" fill="none" stroke-width="11"/>
+        <path d="M42 25H148L133 10M148 25 133 40M158 177H52L67 192M52 177 67 162" fill="none" stroke="var(--ink)" stroke-width="11"/>
       </g>
       <g id="pause" class="art">
         <rect x="80" y="6" width="40" height="30" rx="8" fill="#ff9776"/>
@@ -122,7 +123,7 @@
       <g id="filters" class="art">
         <path d="M14 50 79 120V184L122 164V120L186 50Z" fill="#6ad9b7"/>
         <rect x="9" y="18" width="182" height="44" rx="15" fill="#ffdd70"/>
-        <path d="M162 122v52M136 148h52" fill="none"/>
+        <path d="M162 122v52M136 148h52" fill="none" stroke="var(--ink)"/>
       </g>
       <g id="services" class="art">
         <rect x="11" y="11" width="77" height="77" rx="21" fill="#ffdc71"/>
@@ -192,14 +193,14 @@
   <main><h1></h1></main>
   <script>
     const slides = [
-      ['dashboard', 'forest', 'Track your\nDNS traffic', 'house'],
-      ['log', 'lilac', 'See what\nwas blocked'],
-      ['servers', 'mint', 'Switch servers\nor see them all'],
-      ['pause', 'apricot', 'Pause filtering\non a timer'],
-      ['clients', 'lilac', 'Set rules for\neach device'],
-      ['filters', 'mint', 'Manage your\nblocklists'],
-      ['services', 'forest', 'Block specific\nservices'],
-      ['privacy', 'apricot', 'Set how long\nto keep logs'],
+      ['dashboard', 'navy', 'Track your\nDNS traffic', 'house'],
+      ['log', 'sky', 'See what\nwas blocked'],
+      ['servers', 'slate', 'Switch servers\nor see them all'],
+      ['pause', 'mist', 'Pause filtering\non a timer'],
+      ['clients', 'sky', 'Set rules for\neach device'],
+      ['filters', 'slate', 'Manage your\nblocklists'],
+      ['services', 'navy', 'Block specific\nservices'],
+      ['privacy', 'mist', 'Set how long\nto keep logs'],
     ];
     const slide = new URLSearchParams(location.search).get('slide') || '1';
     const main = document.querySelector('main');
